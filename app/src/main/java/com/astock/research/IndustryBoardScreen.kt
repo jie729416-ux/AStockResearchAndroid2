@@ -16,6 +16,8 @@ import org.json.JSONArray
 private data class IndustryMasterRow(val code: String, val name: String, val industry: String)
 private data class IndustryBar(val date: String, val close: Double, val volume: Double)
 private data class IndustryDay(val code: String, val name: String, val date: String, val change: Double, val volumeRatio: Double, val aboveMa20: Boolean?)
+private fun tradingDateKey(value: String): String = value.filter { it.isDigit() }.take(8).ifBlank { value }
+
 private data class IndustryStat(
     val industry: String, val members: Int, val samples: Int, val advancers: Int,
     val averageReturn: Double, val averageVolumeRatio: Double, val ma20Samples: Int,
@@ -50,11 +52,11 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
             val volume = item.optDouble("volume", 0.0)
             if (code.matches(Regex("\\d{6}")) && date.matches(Regex("\\d{8}")) && close > 0) code to IndustryBar(date, close, volume) else null
         }.groupBy { it.first }.mapValues { (_, rows) ->
-            rows.map { it.second }.distinctBy { it.date }.sortedBy { it.date }
+            rows.map { it.second }.distinctBy { it.date }.sortedBy { tradingDateKey(it.date) }
         }
     }
     val availableDates = remember(bars) {
-        bars.values.flatMap { series -> series.map { it.date } }.distinct().sortedDescending()
+        bars.values.flatMap { series -> series.map { it.date } }.distinct().sortedByDescending { tradingDateKey(it) }
     }
     val effectiveDate = selectedDate.takeIf { it in availableDates } ?: availableDates.firstOrNull().orEmpty()
 
