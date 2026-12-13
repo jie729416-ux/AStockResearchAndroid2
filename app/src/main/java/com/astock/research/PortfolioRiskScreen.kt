@@ -37,7 +37,8 @@ internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
                 var qty = 0L
                 var avg = 0.0
                 var name = code
-                group.values.flatten().sortedBy { it.getLong("id") }.forEach { row ->
+                group.sortedBy { it.third.getLong("id") }.forEach { item ->
+                    val row = item.third
                     val side = row.getString("side")
                     val n = row.getLong("shares")
                     val price = row.getDouble("price")
