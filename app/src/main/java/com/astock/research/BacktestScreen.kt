@@ -19,6 +19,8 @@ import java.util.Locale
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class HistoricalBar(
     val code: String, val date: String, val open: Double, val high: Double,
@@ -164,15 +166,22 @@ private fun calculateWalkForward(
 @Composable
 internal fun BacktestScreen(prefs: SharedPreferences) {
     val context = LocalContext.current
-    var history by remember {
-        mutableStateOf(runCatching {
-            val a = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
-            (0 until a.length()).map { i ->
-                val o = a.getJSONObject(i)
-                HistoricalBar(o.getString("code"), o.getString("date"), o.getDouble("open"), o.getDouble("high"),
-                    o.getDouble("low"), o.getDouble("close"), o.getLong("volume"), o.optString("source"), o.optString("adjustment"))
-            }.sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date })
-        }.getOrDefault(emptyList()))
+    var history by remember { mutableStateOf<List<HistoricalBar>>(emptyList()) }
+    var historyLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(context, prefs) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val a = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    HistoricalBar(o.optString("code"), o.optString("date"), o.optDouble("open", Double.NaN),
+                        o.optDouble("high", Double.NaN), o.optDouble("low", Double.NaN), o.optDouble("close", Double.NaN),
+                        o.optLong("volume", 0L), o.optString("source"), o.optString("adjustment"))
+                }.sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date })
+            }.getOrDefault(emptyList())
+        }
+        history = loaded
+        historyLoaded = true
     }
     var message by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -231,11 +240,11 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("历史行情与策略回测", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Text("导入日线 CSV · 双均线交叉策略 · 下一交易日开盘执行 · 校验复权口径", color = Color(0xFF9EADBF), fontSize = 11.sp)
-                Button(onClick = { importLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("导入历史日线 CSV") }
+                Button(onClick = { importLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) }, enabled = historyLoaded, modifier = Modifier.fillMaxWidth()) { Text("导入历史日线 CSV") }
                 OutlinedButton(onClick = { templateLauncher.launch("A股历史日线模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出日线 CSV 模板") }
-                OutlinedButton(onClick = { persist(emptyList()); result = null; message = "已清空本地历史日线数据。" }, modifier = Modifier.fillMaxWidth()) { Text("清空历史日线") }
+                OutlinedButton(onClick = { persist(emptyList()); result = null; walkForwardResult = null; message = "已清空本地历史日线数据。" }, enabled = historyLoaded, modifier = Modifier.fillMaxWidth()) { Text("清空历史日线") }
                 if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
-                Text("本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text(if (historyLoaded) "本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票" else "正在后台读取本地历史日线…", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null; walkForwardResult = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
                 Text("该股票有效日线：${selectedBars.size} 条 · 已剔除重复日期 ${selectedBarsRaw.size - selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 Text("数据来源：${if (sourceLabels.isEmpty()) "来源未知" else sourceLabels.joinToString("、")} · 复权口径：${if (adjustmentLabels.isEmpty()) "未知" else adjustmentLabels.joinToString("、")}", color = Color(0xFF9EADBF), fontSize = 10.sp)
