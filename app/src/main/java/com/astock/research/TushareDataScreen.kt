@@ -391,13 +391,24 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             val o = oldBars.getJSONObject(i)
             map[o.optString("code") + "-" + o.optString("date")] = o
         }
+        val fetchedAt = System.currentTimeMillis()
         bars.forEach { b ->
             map["$stockCode-${b.date}"] = JSONObject().put("code", stockCode).put("date", b.date)
                 .put("open", b.open).put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
+                .put("source", "Tushare Pro").put("sourceApi", "daily")
+                .put("adjustment", "未复权").put("fetchedAt", fetchedAt)
         }
         val merged = JSONArray()
         map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("date") }).forEach { merged.put(it) }
-        prefs.edit().putString("historical_bars", merged.toString()).apply()
+        val oldManifest = runCatching { JSONObject(prefs.getString("daily_data_manifest", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val manifest = JSONObject().put("source", "Tushare Pro").put("sourceApi", "daily")
+            .put("adjustment", "未复权").put("fetchedAt", fetchedAt)
+            .put("rowsReceived", bars.size)
+            .put("fromDate", bars.minOfOrNull { it.date } ?: "")
+            .put("toDate", bars.maxOfOrNull { it.date } ?: "")
+        oldManifest.put(stockCode, manifest)
+        prefs.edit().putString("historical_bars", merged.toString())
+            .putString("daily_data_manifest", oldManifest.toString()).apply()
 
         if (bars.isNotEmpty()) {
             val latest = bars.maxBy { it.date }
