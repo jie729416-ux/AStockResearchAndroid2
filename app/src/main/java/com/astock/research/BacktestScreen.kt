@@ -173,8 +173,9 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val cash = initialCash.toDoubleOrNull() ?: 0.0
                     val fee = commissionBps.toDoubleOrNull() ?: 0.0
                     val slip = slippageBps.toDoubleOrNull() ?: 0.0
-                    result = calculateSmaBacktest(selectedBars, s, l, cash, fee, slip)
-                    message = if (result == null) "回测无法运行：请检查数据长度、周期设置及初始资金。" else ""
+                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
+                    result = if (validInputs) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip) else null
+                    message = if (result == null) "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点；滑点0–500基点，并确保样本足够。" else ""
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
                 result?.let { r ->
                     Text("回测结果", color = Color.White, fontWeight = FontWeight.Bold)
