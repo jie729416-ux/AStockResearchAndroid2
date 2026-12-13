@@ -38,7 +38,7 @@ private fun reviewData(prefs:SharedPreferences, historicalBarsJson:String):List<
 @Composable internal fun AutoReviewScreen(prefs:SharedPreferences){
   val context=androidx.compose.ui.platform.LocalContext.current
  var refresh by remember{mutableIntStateOf(0)}
- val historicalBarsJson=HistoricalBarStore.from(context).readAllJson(prefs)
+ val historicalBarsJson=remember(refresh){HistoricalBarStore.from(context).readAllJson(prefs)}
   val rows=remember(refresh,historicalBarsJson){reviewData(prefs,historicalBarsJson)}
  val latestDate=rows.maxOfOrNull{it.date}
  val latest=rows.filter{it.date==latestDate}.sortedByDescending{it.score}
