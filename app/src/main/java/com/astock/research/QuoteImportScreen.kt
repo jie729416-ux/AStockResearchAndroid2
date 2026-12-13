@@ -55,9 +55,9 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("无法读取所选文件")
                 val parsed = LocalQuoteImport.parse(raw)
-                require(parsed.isNotEmpty()) { "没有找到有效行情记录，请检查 CSV 格式。" }
-                persist(parsed)
-                message = "成功导入 ${parsed.size} 条行情快照。数据仅代表文件中的时点，不会自动刷新。"
+                require(parsed.quotes.isNotEmpty()) { "没有找到有效行情记录；原有数据未被覆盖。" }
+                persist(parsed.quotes)
+                message = "导入完成：有效 ${parsed.quotes.size} 条，跳过 ${parsed.skipped} 条，重复代码 ${parsed.duplicates} 条（保留最后一条）。"
             }.onFailure { message = "导入失败：${it.message ?: "文件格式错误"}" }
         }
     }
@@ -71,14 +71,14 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
 
     Column(Modifier.fillMaxSize()) {
         Text("行情快照导入", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text("支持用户从合法数据来源导出的 CSV 文件；不自动抓取行情。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        Text("支持标准 CSV 引号与字段内逗号；可识别列名表头及旧版固定列顺序。", color = Color(0xFF9EADBF), fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
         Button(onClick = { importLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("导入行情 CSV") }
         OutlinedButton(onClick = { templateLauncher.launch("A股行情导入模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出 CSV 模板") }
         OutlinedButton(onClick = { persist(emptyList()); message = "已清空本地导入的行情快照。" }, modifier = Modifier.fillMaxWidth()) { Text("清空行情快照") }
         if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
         QuoteStatusCard("当前状态", if (quotes.isEmpty()) "尚未导入行情快照" else "已导入 ${quotes.size} 条 · 手动文件数据")
-        Text("字段格式：code,name,lastPrice,changePercent,asOf,source。首行可为表头；代码为六位数字；涨跌幅可留空。暂不支持字段内含英文逗号的复杂 CSV 引号转义。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+        Text("支持列名别名：code/ts_code/股票代码，name/股票名称，lastPrice/price/close/最新价/收盘价，changePercent/pct_chg/涨跌幅，asOf/trade_date/日期，source/数据来源。无表头时沿用 code,name,lastPrice,changePercent,asOf,source 顺序。", color = Color(0xFF9EADBF), fontSize = 10.sp)
         if (quotes.isNotEmpty()) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(quotes, key = { it.code }) { q ->
@@ -105,26 +105,75 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
     }
 }
 
+private data class QuoteParseSummary(val quotes: List<ImportedQuote>, val skipped: Int, val duplicates: Int)
+
 private object LocalQuoteImport {
-    fun parse(raw: String): List<ImportedQuote> {
+    fun parse(raw: String): QuoteParseSummary {
+        val rows = parseCsv(raw.removePrefix("\uFEFF"))
+        require(rows.isNotEmpty()) { "文件为空" }
+        val header = rows.first().map { it.trim().lowercase(Locale.ROOT).replace("_", "").replace(" ", "") }
+        fun column(vararg names: String): Int = header.indexOfFirst { it in names }
+        val codeCol = column("code", "tscode", "symbol", "股票代码", "证券代码")
+        val priceCol = column("lastprice", "price", "close", "最新价", "收盘价", "现价")
+        val hasHeader = codeCol >= 0 && priceCol >= 0
+        val nameCol = if (hasHeader) column("name", "stockname", "股票名称", "证券名称", "名称") else 1
+        val changeCol = if (hasHeader) column("changepercent", "pctchg", "涨跌幅") else 3
+        val dateCol = if (hasHeader) column("asof", "tradedate", "datetime", "date", "交易日期", "日期") else 4
+        val sourceCol = if (hasHeader) column("source", "datasource", "数据来源", "来源") else 5
+        val data = if (hasHeader) rows.drop(1) else rows
         val result = linkedMapOf<String, ImportedQuote>()
-        raw.lineSequence().forEach { line ->
-            val cleaned = line.trim().removePrefix("\uFEFF")
-            if (cleaned.isBlank() || cleaned.startsWith("code,", ignoreCase = true)) return@forEach
-            val p = cleaned.split(",")
-            if (p.size >= 3) {
-                val code = p[0].trim()
-                val name = p[1].trim()
-                val price = p[2].trim().toDoubleOrNull()
-                val change = p.getOrNull(3)?.trim()?.takeIf { it.isNotBlank() }?.toDoubleOrNull()
-                if (code.matches(Regex("\\d{6}")) && name.isNotBlank() && price != null && price > 0) {
-                    result[code] = ImportedQuote(code, name, price, change, p.getOrNull(4)?.trim().orEmpty(), p.getOrNull(5)?.trim().orEmpty())
-                }
+        var skipped = 0
+        var duplicates = 0
+        data.forEach { row ->
+            if (row.all { it.isBlank() }) return@forEach
+            val code = row.getOrNull(if (hasHeader) codeCol else 0)?.trim()?.removeSuffix(".SH")?.removeSuffix(".SZ")?.removeSuffix(".BJ").orEmpty()
+            val name = row.getOrNull(nameCol)?.trim().orEmpty()
+            val price = row.getOrNull(if (hasHeader) priceCol else 2)?.trim()?.toDoubleOrNull()
+            val changeText = row.getOrNull(changeCol)?.trim().orEmpty()
+            val change = changeText.takeIf { it.isNotBlank() }?.removeSuffix("%")?.toDoubleOrNull()
+            val date = row.getOrNull(dateCol)?.trim().orEmpty()
+            val source = row.getOrNull(sourceCol)?.trim().orEmpty()
+            val valid = code.matches(Regex("\\d{6}")) && name.isNotBlank() &&
+                price != null && price.isFinite() && price > 0.0 &&
+                (changeText.isBlank() || (change != null && change.isFinite() && kotlin.math.abs(change) <= 100.0))
+            if (!valid) skipped++ else {
+                if (result.containsKey(code)) duplicates++
+                result[code] = ImportedQuote(code, name, price!!, change, date, source)
             }
         }
-        return result.values.toList()
+        return QuoteParseSummary(result.values.toList(), skipped, duplicates)
     }
-}
+
+    private fun parseCsv(text: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch == '"' && quoted && i + 1 < text.length && text[i + 1] == '"' -> { field.append('"'); i++ }
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> { row += field.toString(); field.setLength(0) }
+                (ch == '\n' || ch == '\r') && !quoted -> {
+                    if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                    row += field.toString()
+                    field.setLength(0)
+                    if (row.any { it.isNotBlank() }) rows += row.toList()
+                    row.clear()
+                }
+                else -> field.append(ch)
+            }
+            i++
+        }
+        require(!quoted) { "CSV 存在未闭合的双引号" }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row += field.toString()
+            if (row.any { it.isNotBlank() }) rows += row.toList()
+        }
+        return rows
+    }}
 
 @Composable
 private fun QuoteStatusCard(title: String, value: String) {
