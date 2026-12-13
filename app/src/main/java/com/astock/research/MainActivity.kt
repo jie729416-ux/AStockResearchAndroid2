@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AutoMarketSyncScheduler.ensureScheduled(this)
+        FreeMarketDataScheduler.ensureScheduled(this)
         AutoDailyReviewScheduler.ensureScheduled(this)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) { ResearchApp() } }
     }
@@ -202,7 +203,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "策略选股", "智能决策", "仓位决策", "自动复盘", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "证券主数据", "行业板块", "概念板块", "联动分析", "轮动追踪", "自选监控", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
+    val pages = listOf("总览", "股票库", "选股", "策略选股", "智能决策", "仓位决策", "自动复盘", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "免费行情", "证券主数据", "行业板块", "概念板块", "联动分析", "轮动追踪", "自选监控", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -276,6 +277,7 @@ private fun ResearchApp() {
                 "回测" -> BacktestScreen(prefs)
                 "报告导出" -> ResearchReportScreen(prefs)
                 "公告中心" -> AnnouncementsScreen(prefs)
+                "免费行情" -> FreeMarketDataScreen(context, prefs)
                 "证券主数据" -> StockMasterScreen(prefs)
                 "行业板块" -> IndustryBoardScreen(prefs)
                 "概念板块" -> ConceptBoardScreen(prefs)
