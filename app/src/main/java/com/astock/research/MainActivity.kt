@@ -350,8 +350,8 @@ private fun ResearchApp() {
                 "K线" -> KLineScreen(prefs, current.code)
                 "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("数据源管理", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("当前版本仅提供可信公开信息入口和接入状态登记，不会自动抓取或生成实时行情。", color = Muted, fontSize = 12.sp)
-                    DataSourceRow("上海证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.sse.com.cn/") {
+                    Text("已接入腾讯公开报价接口用于联网看盘；报价可能延迟或受限，历史日线仍由免费历史行情模块维护。", color = Muted, fontSize = 12.sp)
+                    DataSourceRow("上海证券交易所", "上市公司公告、规则、市场信息", "官方公告与规则入口；行情报价通过联网数据源获取。", "https://www.sse.com.cn/") {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.sse.com.cn/")))
                     }
                     DataSourceRow("深圳证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.szse.cn/") {
