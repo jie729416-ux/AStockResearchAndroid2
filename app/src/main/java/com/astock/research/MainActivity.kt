@@ -64,7 +64,9 @@ private fun ResearchApp() {
     var notes by remember { mutableStateOf(prefs.getString("notes", "") ?: "") }
     var alerts by remember { mutableStateOf(prefs.getString("alerts", "") ?: "") }
     var capital by remember { mutableStateOf("100000") }
-    var stopPct by remember { mutableStateOf("5") }
+    var riskPct by remember { mutableStateOf("1") }
+    var entryPrice by remember { mutableStateOf("") }
+    var stopPrice by remember { mutableStateOf("") }
     val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
@@ -125,12 +127,26 @@ private fun ResearchApp() {
                         modifier = Modifier.fillMaxWidth().height(190.dp), label = { Text("例如：600519 高于某价格时关注") })
                 }
                 "风控" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("仓位与止损估算", color = Color.White, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(capital, { capital = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("账户资金（元）") })
-                    OutlinedTextField(stopPct, { stopPct = it.filter { c -> c.isDigit() || c == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("止损幅度（%）") })
-                    val loss = (capital.toDoubleOrNull() ?: 0.0) * (stopPct.toDoubleOrNull() ?: 0.0) / 100.0
-                    InfoCard("假设满仓时的估算止损损失", "¥" + "%.2f".format(loss))
-                    Text("仅为计算器，不代表建议仓位；未计入跳空、滑点及交易费用。", color = Muted, fontSize = 12.sp)
+                    Text("单笔风险与仓位估算", color = Color.White, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(capital, { capital = it.filter { ch -> ch.isDigit() || ch == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("账户资金（元）") }, singleLine = true)
+                    OutlinedTextField(riskPct, { riskPct = it.filter { ch -> ch.isDigit() || ch == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("单笔风险预算（资金百分比）") }, singleLine = true)
+                    OutlinedTextField(entryPrice, { entryPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("计划买入价（元）") }, singleLine = true)
+                    OutlinedTextField(stopPrice, { stopPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("计划止损价（元）") }, singleLine = true)
+                    val funds = capital.toDoubleOrNull() ?: 0.0
+                    val budget = funds * (riskPct.toDoubleOrNull() ?: 0.0) / 100.0
+                    val entry = entryPrice.toDoubleOrNull() ?: 0.0
+                    val stop = stopPrice.toDoubleOrNull() ?: 0.0
+                    val perShare = entry - stop
+                    val shares = if (funds > 0 && budget > 0 && entry > stop && stop >= 0) (budget / perShare / 100.0).toInt() * 100 else 0
+                    val positionValue = shares * entry
+                    val estimatedLoss = shares * perShare
+                    InfoCard("单笔风险预算", "¥" + "%.2f".format(budget))
+                    InfoCard("估算买入股数（按100股整数手）", "$shares 股")
+                    InfoCard("估算占用资金", "¥" + "%.2f".format(positionValue))
+                    InfoCard("触及止损时估算亏损", "¥" + "%.2f".format(estimatedLoss))
+                    if (entry > 0 && stop >= entry) Text("止损价应低于计划买入价，当前无法计算。", color = Color(0xFFFFB36B), fontSize = 12.sp)
+                    else if (entry > 0 && stop >= 0 && shares == 0) Text("按当前风险预算不足以买入一手，或请检查输入。", color = Muted, fontSize = 12.sp)
+                    Text("仅为数学估算，不构成投资建议；未计入跳空、滑点、费用、涨跌停及流动性影响。A股交易单位按100股估算，特殊证券规则可能不同。", color = Muted, fontSize = 12.sp)
                 }
                 "笔记" -> Column(Modifier.fillMaxSize()) {
                     Text("研究笔记", color = Color.White, fontWeight = FontWeight.Bold)
