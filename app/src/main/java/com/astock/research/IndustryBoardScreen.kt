@@ -50,7 +50,7 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
             val date = item.optString("date")
             val close = item.optDouble("close", 0.0)
             val volume = item.optDouble("volume", 0.0)
-            if (code.matches(Regex("\\d{6}")) && date.matches(Regex("\\d{8}")) && close > 0) code to IndustryBar(date, close, volume) else null
+            if (code.matches(Regex("\\d{6}")) && date.isNotBlank() && close > 0) code to IndustryBar(date, close, volume) else null
         }.groupBy { it.first }.mapValues { (_, rows) ->
             rows.map { it.second }.distinctBy { it.date }.sortedBy { tradingDateKey(it.date) }
         }
