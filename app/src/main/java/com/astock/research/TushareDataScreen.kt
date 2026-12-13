@@ -138,6 +138,31 @@ internal object TushareHttpClient {
         }
     }
 
+    internal fun fetchRealtimeMinutes(token: String, code: String, frequency: String): List<JSONObject> {
+        val tsCode = when {
+            code.startsWith("92") -> "$code.BJ"
+            code.startsWith("6") || code.startsWith("9") -> "$code.SH"
+            code.startsWith("0") || code.startsWith("2") || code.startsWith("3") -> "$code.SZ"
+            code.startsWith("4") || code.startsWith("8") -> "$code.BJ"
+            else -> throw IllegalArgumentException("暂不支持该股票代码的交易所后缀映射")
+        }
+        val fieldsWanted = "ts_code,time,open,close,high,low,vol,amount"
+        val data = requestData("rt_min", token,
+            JSONObject().put("ts_code", tsCode).put("freq", frequency), fieldsWanted)
+        val fields = data.optJSONArray("fields") ?: return emptyList()
+        val items = data.optJSONArray("items") ?: return emptyList()
+        val index = (0 until fields.length()).associate { fields.getString(it) to it }
+        return (0 until items.length()).map { i ->
+            val row = items.getJSONArray(i)
+            val out = JSONObject().put("code", code).put("frequency", frequency)
+            fieldsWanted.split(",").forEach { field ->
+                val position = index[field]
+                if (position != null) out.put(field, if (row.isNull(position)) JSONObject.NULL else row.get(position))
+            }
+            out
+        }.sortedBy { it.optString("time") }
+    }
+
     internal fun fetchRealtimeDaily(token: String, code: String): List<JSONObject> {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
