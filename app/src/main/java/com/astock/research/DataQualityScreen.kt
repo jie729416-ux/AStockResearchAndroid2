@@ -12,20 +12,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 private data class QualityBar(
     val code: String, val date: String, val open: Double, val high: Double,
     val low: Double, val close: Double, val volume: Double
 )
 private data class QualityIssue(val code: String, val date: String, val level: String, val detail: String)
+private data class Snapshot(
+    val code: String, val name: String, val price: Double, val change: Double?,
+    val asOf: String, val source: String
+)
+
+private fun parseSnapshotTime(value: String): Long? {
+    if (value.isBlank()) return null
+    val patterns = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss",
+        "yyyy/MM/dd HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd", "yyyyMMddHHmmss", "yyyyMMdd")
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            SimpleDateFormat(pattern, Locale.CHINA).apply { isLenient = false }.parse(value)?.time
+        }.getOrNull()
+        if (parsed != null) return parsed
+    }
+    return null
+}
 
 @Composable
 internal fun DataQualityScreen(prefs: SharedPreferences) {
     var refreshKey by remember { mutableIntStateOf(0) }
     val raw = prefs.getString("historical_bars", "[]") ?: "[]"
+    val snapshotRaw = prefs.getString("manual_quotes", "[]") ?: "[]"
     val bars = remember(raw, refreshKey) {
         runCatching {
             val a = JSONArray(raw)
@@ -37,7 +58,18 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
             }
         }.getOrDefault(emptyList())
     }
-    val issues = remember(bars) {
+    val snapshots = remember(snapshotRaw, refreshKey) {
+        runCatching {
+            val a = JSONArray(snapshotRaw)
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.getJSONObject(i)
+                Snapshot(o.optString("code"), o.optString("name"), o.optDouble("price", Double.NaN),
+                    if (o.isNull("changePercent")) null else o.optDouble("changePercent", Double.NaN),
+                    o.optString("asOf"), o.optString("source"))
+            }
+        }.getOrDefault(emptyList())
+    }
+    val issues = remember(bars, snapshots) {
         val found = mutableListOf<QualityIssue>()
         val seen = mutableSetOf<String>()
         val validByCode = bars.filter { it.code.matches(Regex("\\d{6}")) && runCatching { LocalDate.parse(it.date) }.isSuccess }
@@ -67,30 +99,59 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 if (gap > 7) found += QualityIssue(code, next.date, "复核", "与上一条记录间隔 ${gap} 个自然日，可能缺少交易日数据")
             }
         }
-        found.distinctBy { "${it.code}-${it.date}-${it.detail}" }.sortedWith(compareBy<QualityIssue> { if (it.level == "错误") 0 else 1 }.thenBy { it.code }.thenBy { it.date })
+
+        val now = System.currentTimeMillis()
+        val snapshotSeen = mutableSetOf<String>()
+        snapshots.forEach { q ->
+            val dateLabel = q.asOf.ifBlank { "时间未知" }
+            if (!q.code.matches(Regex("\\d{6}"))) found += QualityIssue(q.code, dateLabel, "错误", "行情快照股票代码不是六位数字")
+            if (!q.price.isFinite() || q.price <= 0.0) found += QualityIssue(q.code, dateLabel, "错误", "行情快照价格无效或非正数")
+            val key = q.code
+            if (!snapshotSeen.add(key)) found += QualityIssue(q.code, dateLabel, "复核", "同一股票存在多条行情快照，当前列表应核对更新时间")
+            if (q.change != null && (!q.change.isFinite() || kotlin.math.abs(q.change) > 20.0)) {
+                found += QualityIssue(q.code, dateLabel, "复核", "导入涨跌幅为 ${String.format(Locale.CHINA, "%.2f", q.change)}%，请核对日期、复权和数据来源")
+            }
+            if (q.source.isBlank()) found += QualityIssue(q.code, dateLabel, "复核", "未填写行情数据来源，无法追溯授权与准确性")
+            val timestamp = parseSnapshotTime(q.asOf)
+            if (timestamp == null) {
+                found += QualityIssue(q.code, dateLabel, "复核", "缺少可识别的行情时间，无法判断数据是否过期")
+            } else {
+                val age = now - timestamp
+                if (age < -24L * 60 * 60 * 1000) found += QualityIssue(q.code, dateLabel, "复核", "行情时间晚于当前时间超过 24 小时，请核对时区或时间字段")
+                else if (age > 24L * 60 * 60 * 1000) {
+                    val hours = age / (60L * 60 * 1000)
+                    found += QualityIssue(q.code, dateLabel, "过期", "行情快照已超过 24 小时（约 ${hours} 小时），不可视为当前行情")
+                }
+            }
+        }
+        found.distinctBy { "${it.code}-${it.date}-${it.detail}" }
+            .sortedWith(compareBy<QualityIssue> { when (it.level) { "错误" -> 0; "过期" -> 1; else -> 2 } }.thenBy { it.code }.thenBy { it.date })
     }
     val errors = issues.count { it.level == "错误" }
     val reviews = issues.count { it.level == "复核" }
-    val duplicates = issues.count { it.detail.contains("重复") }
+    val stale = issues.count { it.level == "过期" }
+    val duplicates = issues.count { it.detail.contains("重复") || it.detail.contains("多条行情快照") }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("行情数据质量检查", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                Text("检查本地历史日线数据，帮助发现导入错误；不代表数据源已被独立认证。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                Text("同时检查本地历史日线与手动导入行情快照；只做规则校验，不代表数据源已被独立认证。", color = Color(0xFF9EADBF), fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    QualityMetric("日线记录", bars.size.toString(), Modifier.weight(1f))
+                    QualityMetric("历史日线", bars.size.toString(), Modifier.weight(1f))
+                    QualityMetric("行情快照", snapshots.size.toString(), Modifier.weight(1f))
                     QualityMetric("错误", errors.toString(), Modifier.weight(1f), errors > 0)
-                    QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    QualityMetric("覆盖股票", bars.map { it.code }.distinct().size.toString(), Modifier.weight(1f))
-                    QualityMetric("重复记录", duplicates.toString(), Modifier.weight(1f), duplicates > 0)
+                    QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
+                    QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
+                    QualityMetric("重复", duplicates.toString(), Modifier.weight(1f), duplicates > 0)
                 }
                 OutlinedButton(onClick = { refreshKey++ }, modifier = Modifier.fillMaxWidth()) { Text("重新检查本地数据") }
-                if (bars.isEmpty()) Text("暂无历史日线。请先从回测页导入 CSV，或在 Tushare 接入页获取日线。", color = Color(0xFFFFB36B), fontSize = 11.sp)
+                if (bars.isEmpty() && snapshots.isEmpty()) Text("暂无可检查数据。请先导入历史日线或行情快照。", color = Color(0xFFFFB36B), fontSize = 11.sp)
                 else if (issues.isEmpty()) Text("未发现上述规则覆盖范围内的异常。仍建议核对数据来源、复权方式和覆盖完整性。", color = Color(0xFF55C2A5), fontSize = 11.sp)
-                Text("检查规则：代码与日期格式、重复记录、OHLC 合理区间、价格/成交量正负值、相邻收盘价大幅变化、记录日期间隔。大幅涨跌和日期间隔只提示复核，不直接判定数据错误。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                Text("快照新鲜度：超过 24 小时标记为过期；无法识别时间或来源缺失标记待复核。涨跌幅绝对值超过 20% 仅提示核对，不直接判定数据错误。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                Text("历史日线规则：代码与日期格式、重复记录、OHLC 合理区间、成交量有效性、相邻收盘价大幅变化及记录日期间隔。大幅涨跌和日期间隔只提示复核。", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 Divider(color = Color(0xFF35465A))
                 Text("检查结果（${issues.size}）", color = Color.White, fontWeight = FontWeight.Bold)
             }
@@ -99,7 +160,11 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(issue.level, color = if (issue.level == "错误") Color(0xFFFF8A80) else Color(0xFFFFC56E), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(issue.level, color = when (issue.level) {
+                            "错误" -> Color(0xFFFF8A80)
+                            "过期" -> Color(0xFFFF9E64)
+                            else -> Color(0xFFFFC56E)
+                        }, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         Text("${issue.code} · ${issue.date}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                     }
                     Text(issue.detail, color = Color(0xFFCFD8E3), fontSize = 11.sp)
