@@ -22,6 +22,7 @@ private data class RiskPosition(val code: String, val name: String, val shares: 
 internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
     val rawTrades = prefs.getString("trade_journal", "[]") ?: "[]"
     val rawQuotes = prefs.getString("manual_quotes", "[]") ?: "[]"
+    var ledgerIssues by remember(rawTrades, rawQuotes) { mutableStateOf(emptyList<String>()) }
     val positions = remember(rawTrades, rawQuotes) {
         val quoteMap = runCatching {
             val a = JSONArray(rawQuotes)
@@ -33,6 +34,7 @@ internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
                 val o = a.getJSONObject(i)
                 Triple(o.getString("code"), o.getString("name"), o)
             }.groupBy { it.first }
+            val issues = mutableListOf<String>()
             rows.mapNotNull { (code, group) ->
                 var qty = 0L
                 var avg = 0.0
@@ -48,16 +50,16 @@ internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
                         val next = qty + n
                         avg = if (next > 0) (qty * avg + n * price + fee) / next else 0.0
                         qty = next
-                    } else if (side == "卖出" && n <= qty) {
-                        qty -= n
-                        if (qty == 0L) avg = 0.0
+                    } else if (side == "卖出") {
+                        if (n > qty) { issues.add(code + "：卖出超出此前可用持仓，该笔未计入重建。") }
+                        else { qty -= n; if (qty == 0L) avg = 0.0 }
                     }
                 }
                 if (qty > 0) {
                     val imported = quoteMap[code]
                     RiskPosition(code, name, qty, avg, imported ?: avg, imported != null)
                 } else null
-            }.sortedByDescending { it.shares * it.referencePrice }
+            }.sortedByDescending { it.shares * it.referencePrice }.also { ledgerIssues = issues }
         }.getOrDefault(emptyList())
     }
 
@@ -100,6 +102,10 @@ internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
                 modifier = Modifier.weight(1f), label = { Text("单股占比上限 %") }, singleLine = true)
             OutlinedTextField(maxRisk, { maxRisk = it.filter { c -> c.isDigit() || c == '.' }; prefs.edit().putString("risk_max_total", maxRisk).apply() },
                 modifier = Modifier.weight(1f), label = { Text("组合止损风险上限 %") }, singleLine = true)
+        }
+        if (ledgerIssues.isNotEmpty()) {
+            Text("交易流水异常：" + ledgerIssues.size + " 项", color = Color(0xFFFFB36B), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            ledgerIssues.take(4).forEach { Text("• " + it, color = Color(0xFFFFB36B), fontSize = 10.sp) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             RiskMetric("参考总资产", totalValue, Modifier.weight(1f))
