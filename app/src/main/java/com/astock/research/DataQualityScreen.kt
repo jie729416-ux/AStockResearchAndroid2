@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit
 
 private data class QualityBar(
     val code: String, val date: String, val open: Double, val high: Double,
-    val low: Double, val close: Double, val volume: Double, val source: String
+    val low: Double, val close: Double, val volume: Double, val source: String, val adjustment: String
 )
 private data class QualityIssue(val code: String, val date: String, val level: String, val detail: String)
 private data class Snapshot(
@@ -55,7 +55,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 val o = a.getJSONObject(i)
                 QualityBar(o.optString("code"), o.optString("date"), o.optDouble("open", Double.NaN),
                     o.optDouble("high", Double.NaN), o.optDouble("low", Double.NaN),
-                    o.optDouble("close", Double.NaN), o.optDouble("volume", Double.NaN), o.optString("source"))
+                    o.optDouble("close", Double.NaN), o.optDouble("volume", Double.NaN), o.optString("source"), o.optString("adjustment"))
             }
         }.getOrDefault(emptyList())
     }
@@ -144,7 +144,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 val coveredCodes = bars.map { it.code }.distinct().size
                 val latestBarDate = bars.maxOfOrNull { it.date } ?: "暂无"
                 val unknownSourceRows = bars.count { it.source.isBlank() }
-                val unadjustedRows = bars.count { it.source.equals("Tushare Pro", ignoreCase = true) }
+                val unadjustedRows = bars.count { it.adjustment == "未复权" }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     QualityMetric("历史日线", bars.size.toString(), Modifier.weight(1f))
                     QualityMetric("覆盖股票", coveredCodes.toString(), Modifier.weight(1f))
