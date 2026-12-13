@@ -12,6 +12,7 @@ Kotlin + Jetpack Compose 原生 Android MVP。以离线研究和本地记录为�
 - DCF 估值：用户输入 FCFF、增长率、WACC、永续增长率、净现金与摊薄股数，输出每股估值和敏感性矩阵
 - 价格阈值预警：设置个股高于/低于价格条件，并在导入行情快照后进行本地检查
 - 行情数据质量检查：检查历史日线重复记录、OHLC 合理区间、无效价格/成交量、异常涨跌和日期间隔
+- 批量日线同步：可按自选股代码列表依次请求 Tushare 日线，控制请求频率并显示成功/异常统计
 - 组合风险面板：基于流水重建持仓，使用导入参考价与手动止损价估算集中度和组合止损风险
 - 历史日线 CSV 与双均线回测：以次日开盘价执行交叉信号，计入用户输入的佣金和滑点
 - PDF 研究报告导出：汇总本地研究档案、交易流水、行情快照、DCF 输入和历史数据覆盖
@@ -54,3 +55,4 @@ Build workflow updated to use current Android SDK command-line tools.
 - Tushare 数据服务协议为个人、非商业、不可转让许可。不得分享 Token 或公开分发下载数据。
 - 官方文档：https://tushare.pro/document/2?doc_id=27 、https://tushare.pro/document/1?doc_id=405 、https://tushare.pro/document/1?doc_id=40
 - 3.0.0：新增本地历史行情数据质量检查；异常涨跌和日期间隔仅提示复核，不自动判定错误。
+- 3.1.0：新增按自选股列表批量导入 Tushare 日线；按接口频率限制串行请求，失败股票单独列出。
