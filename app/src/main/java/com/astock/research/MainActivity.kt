@@ -185,7 +185,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "策略选股", "仓位决策", "自动复盘", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "证券主数据", "概念板块", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
+    val pages = listOf("总览", "股票库", "选股", "策略选股", "仓位决策", "自动复盘", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "证券主数据", "行业板块", "概念板块", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -199,7 +199,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("研究工作台 · 3.15.0", color = Muted, fontSize = 12.sp)
+                    Text("研究工作台 · 3.16.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -259,6 +259,7 @@ private fun ResearchApp() {
                 "报告导出" -> ResearchReportScreen(prefs)
                 "公告中心" -> AnnouncementsScreen(prefs)
                 "证券主数据" -> StockMasterScreen(prefs)
+                "行业板块" -> IndustryBoardScreen(prefs)
                 "概念板块" -> ConceptBoardScreen(prefs)
                 "Tushare接入" -> TushareDataScreen(prefs) { imported ->
                     val importedCodes = imported.map { it.code }.toSet()
