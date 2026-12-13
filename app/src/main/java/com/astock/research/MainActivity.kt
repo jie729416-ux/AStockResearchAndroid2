@@ -35,6 +35,7 @@ private val Muted = Color(0xFF9EADBF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AutoMarketSyncScheduler.ensureScheduled(this)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) { ResearchApp() } }
     }
 }
@@ -200,9 +201,9 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("研究工作台 · 3.36.0", color = Muted, fontSize = 12.sp)
+                    Text("研究工作台 · 3.37.0", color = Muted, fontSize = 12.sp)
                 }
-                Text("● 本地研究 · 手动同步", color = Accent, fontSize = 12.sp)
+                Text("● 本地研究 · 自动后台更新", color = Accent, fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
