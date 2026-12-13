@@ -294,7 +294,15 @@ private fun ResearchApp() {
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
                 }
                 "行情" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("行情与历史数据", color = Color.White, fontWeight = FontWeight.Bold)\n                    InfoCard("数据接入状态", MarketDataProviders.availability())\n                    InfoCard("实时行情", "暂无已验证行情数据")\n                    InfoCard("日线历史数据", "暂无已验证历史行情")\n                    Text("本页已建立统一数据接口模型：行情快照、日线 K 线、数据来源、数据时间戳、延迟标记及错误状态。当前没有启用任何数据供应商，因此不会显示模拟价格。", color = Muted, fontSize = 12.sp)\n                    Text("接入前必须核实 API 文档、授权范围、个人/商业使用限制、展示与再分发权限、频率限制、历史覆盖及服务稳定性。", color = Color(0xFFFFB36B), fontSize = 12.sp)\n                    Text("供应商状态：未配置；授权状态：待核实；网络请求：未启用。", color = Muted, fontSize = 11.sp)\n                }\n                "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("行情与历史数据", color = Color.White, fontWeight = FontWeight.Bold)
+                    InfoCard("数据接入状态", MarketDataProviders.availability())
+                    InfoCard("实时行情", "暂无已验证行情数据")
+                    InfoCard("日线历史数据", "暂无已验证历史行情")
+                    Text("本页已建立统一数据接口模型：行情快照、日线 K 线、数据来源、数据时间戳、延迟标记及错误状态。当前没有启用任何数据供应商，因此不会显示模拟价格。", color = Muted, fontSize = 12.sp)
+                    Text("接入前必须核实 API 文档、授权范围、个人/商业使用限制、展示与再分发权限、频率限制、历史覆盖及服务稳定性。", color = Color(0xFFFFB36B), fontSize = 12.sp)
+                    Text("供应商状态：未配置；授权状态：待核实；网络请求：未启用。", color = Muted, fontSize = 11.sp)
+                }
+                "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("数据源管理", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("当前版本仅提供可信公开信息入口和接入状态登记，不会自动抓取或生成实时行情。", color = Muted, fontSize = 12.sp)
                     DataSourceRow("上海证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.sse.com.cn/") {
