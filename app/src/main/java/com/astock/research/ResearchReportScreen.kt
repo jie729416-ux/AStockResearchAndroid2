@@ -31,6 +31,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
     val financialCount = runCatching { JSONArray(prefs.getString("financial_records", "[]") ?: "[]").length() }.getOrDefault(0)
     val tushareFinancialCount = runCatching { JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]").length() }.getOrDefault(0)
     val announcementCount = runCatching { JSONArray(prefs.getString("tushare_announcements", "[]") ?: "[]").length() }.getOrDefault(0)
+    val minuteCount = runCatching { JSONArray(prefs.getString("tushare_rt_minutes", "[]") ?: "[]").length() }.getOrDefault(0)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) runCatching {
@@ -97,6 +98,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
         ReportCount("财务 CSV 记录", financialCount)
         ReportCount("Tushare 财务指标", tushareFinancialCount)
         ReportCount("公告元数据", announcementCount)
+        ReportCount("实时分钟线", minuteCount)
         Button(onClick = { exportLauncher.launch("A股智能投研报告_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.pdf") },
             modifier = Modifier.fillMaxWidth()) { Text("导出本地研究报告 PDF") }
         if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 12.sp)
@@ -224,7 +226,18 @@ private fun buildLocalReportText(prefs: SharedPreferences): String {
         }
     }.onFailure { out.append("公告元数据读取失败：").append(it.message).append("\n") }
 
+    out.append("\n十、Tushare Pro 实时分钟数据\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("tushare_rt_minutes", "[]") ?: "[]")
+        val rows = (0 until a.length()).map { a.getJSONObject(it) }.sortedByDescending { it.optString("time") }.take(100)
+        rows.forEach { o ->
+            out.append(o.optString("time")).append(" ").append(o.optString("code"))
+                .append(" ").append(o.optString("frequency")).append(" 收盘 ")
+                .append(o.optString("close")).append(" 成交量 ").append(o.optString("vol")).append("\n")
+        }
+    }.onFailure { out.append("实时分钟数据读取失败：").append(it.message).append("\n") }
+
     out.append("\n数据边界与免责声明\n")
-    out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token）和盘中实时日线 rt_k（需单独开通 A 股日线 RT 权限），不提供分钟级实时行情；完整财务报表仍需另行导入；公告元数据可通过单独开通权限的 Tushare anns_d 接口按需获取。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
+    out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token）和盘中实时日线 rt_k（需单独开通 A 股日线 RT 权限），分钟级 rt_min 需单独开通 A 股分钟 RT 权限；完整财务报表仍需另行导入；公告元数据可通过单独开通权限的 Tushare anns_d 接口按需获取。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
     return out.toString()
 }
