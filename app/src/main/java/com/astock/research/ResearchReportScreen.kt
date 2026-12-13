@@ -29,6 +29,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
     val quoteCount = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]").length() }.getOrDefault(0)
     val historyCount = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]").length() }.getOrDefault(0)
     val financialCount = runCatching { JSONArray(prefs.getString("financial_records", "[]") ?: "[]").length() }.getOrDefault(0)
+    val tushareFinancialCount = runCatching { JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]").length() }.getOrDefault(0)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) runCatching {
@@ -92,7 +93,8 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
         ReportCount("交易流水", tradeCount)
         ReportCount("行情快照", quoteCount)
         ReportCount("历史日线", historyCount)
-        ReportCount("财务记录", financialCount)
+        ReportCount("财务 CSV 记录", financialCount)
+        ReportCount("Tushare 财务指标", tushareFinancialCount)
         Button(onClick = { exportLauncher.launch("A股智能投研报告_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.pdf") },
             modifier = Modifier.fillMaxWidth()) { Text("导出本地研究报告 PDF") }
         if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 12.sp)
@@ -193,6 +195,21 @@ private fun buildLocalReportText(prefs: SharedPreferences): String {
                 .append(" · ").append(o.optString("status")).append("；").append(o.optString("note")).append("\n")
         }
     }.onFailure { out.append("事件日历读取失败：").append(it.message).append("\n") }
+
+    out.append("\n八、Tushare Pro 财务指标\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]")
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            out.append(o.optString("code")).append(" 报告期 ").append(o.optString("end_date"))
+                .append(" 公告日 ").append(o.optString("ann_date"))
+                .append(" EPS ").append(o.optString("eps"))
+                .append(" ROE ").append(o.optString("roe"))
+                .append(" 净利润同比 ").append(o.optString("netprofit_yoy"))
+                .append(" 营收同比 ").append(o.optString("or_yoy"))
+                .append(" 资产负债率 ").append(o.optString("debt_to_assets")).append("\n")
+        }
+    }.onFailure { out.append("Tushare 财务指标读取失败：").append(it.message).append("\n") }
 
     out.append("\n数据边界与免责声明\n")
     out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token 和对应权限），不提供分钟级实时行情；完整财务数据和公告自动同步尚未接入。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
