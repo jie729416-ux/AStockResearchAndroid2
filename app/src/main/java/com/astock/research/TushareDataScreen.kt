@@ -72,10 +72,11 @@ private data class TushareDailyBar(
 
 private object TushareHttpClient {
     fun fetchDaily(token: String, code: String, start: String, end: String): List<TushareDailyBar> {
-        val tsCode = when (code.firstOrNull()) {
-            '6', '9' -> "$code.SH"
-            '0', '2', '3' -> "$code.SZ"
-            '4', '8' -> "$code.BJ"
+        val tsCode = when {
+            code.startsWith("92") -> "$code.BJ"
+            code.firstOrNull() == '6' || code.firstOrNull() == '9' -> "$code.SH"
+            code.firstOrNull() == '0' || code.firstOrNull() == '2' || code.firstOrNull() == '3' -> "$code.SZ"
+            code.firstOrNull() == '4' || code.firstOrNull() == '8' -> "$code.BJ"
             else -> throw IllegalArgumentException("暂不支持该股票代码的交易所后缀映射")
         }
         val body = JSONObject()
@@ -121,7 +122,7 @@ private object TushareHttpClient {
                 val l = row.optDouble(lowIdx, Double.NaN)
                 val c = row.optDouble(closeIdx, Double.NaN)
                 val v = row.optDouble(volIdx, 0.0).toLong()
-                if (dateRaw.length() != 8 || o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) null
+                if (dateRaw.length != 8 || o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) null
                 else TushareDailyBar(dateRaw.substring(0, 4) + "-" + dateRaw.substring(4, 6) + "-" + dateRaw.substring(6, 8),
                     o, h, l, c, v, if (pctIdx >= 0 && !row.isNull(pctIdx)) row.optDouble(pctIdx) else null)
             }.sortedBy { it.date }
