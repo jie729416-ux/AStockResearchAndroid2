@@ -194,6 +194,7 @@ internal object FreeMarketDataScheduler {
             .putBoolean("free_market_full_enabled", false)
             .putString("free_market_sync_status", "全市场下载已暂停；进度已保留").apply()
         WorkManager.getInstance(context).cancelUniqueWork(CONTINUE_NAME)
+        WorkManager.getInstance(context).cancelUniqueWork(ONCE_NAME)
     }
 
     fun enqueueContinuation(context: Context) {
