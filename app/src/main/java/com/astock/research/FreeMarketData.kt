@@ -47,7 +47,11 @@ internal data class FreeDailyBar(
 internal object FreeEastMoneyClient {
     fun fetchDaily(code: String, begin: String, end: String): List<FreeDailyBar> {
         require(code.matches(Regex("\\d{6}"))) { "股票代码必须为六位数字" }
-        val market = if (code.startsWith("6") || code.startsWith("9")) "1" else "0"
+        val market = when {
+            code.startsWith("6") || code.startsWith("9") -> "1"
+            code.startsWith("0") || code.startsWith("2") || code.startsWith("3") -> "0"
+            else -> throw IllegalArgumentException("免费行情接口暂不支持该交易所代码")
+        }
         val params = linkedMapOf(
             "secid" to "$market.$code",
             "fields1" to "f1,f2,f3,f4,f5,f6",
@@ -111,7 +115,7 @@ internal object FreeMarketDataScheduler {
             24, TimeUnit.HOURS, 2, TimeUnit.HOURS
         ).setConstraints(constraints).build()
         manager.enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, periodic)
-        val last = prefs.getLong("free_market_sync_success", 0L)
+        val last = maxOf(prefs.getLong("free_market_sync_success", 0L), prefs.getLong("free_market_sync_attempt", 0L))
         if (System.currentTimeMillis() - last >= TimeUnit.HOURS.toMillis(20)) {
             val once = OneTimeWorkRequestBuilder<FreeMarketDataWorker>().setConstraints(constraints).build()
             manager.enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.KEEP, once)
@@ -136,7 +140,8 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
         } ?: emptyList()
         val codes = (watch + custom).filter { it.matches(Regex("\\d{6}")) }.distinct().sorted().take(80)
         if (codes.isEmpty()) {
-            prefs.edit().putString("free_market_sync_status", "请先将股票加入自选，或在股票库添加自定义股票").apply()
+            prefs.edit().putString("free_market_sync_status", "请先将股票加入自选，或在股票库添加自定义股票")
+                .putLong("free_market_sync_attempt", System.currentTimeMillis()).apply()
             return Result.success()
         }
 
