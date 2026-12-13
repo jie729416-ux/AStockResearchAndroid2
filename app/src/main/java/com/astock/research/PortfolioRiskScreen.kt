@@ -37,7 +37,7 @@ internal fun PortfolioRiskScreen(prefs: SharedPreferences) {
                 var qty = 0L
                 var avg = 0.0
                 var name = code
-                group.sortedBy { it.third.getLong("id") }.forEach { item ->
+                group.sortedWith(compareBy<Triple<String, String, JSONObject>> { it.third.optString("date") }.thenBy { it.third.optLong("id") }).forEach { item ->
                     val row = item.third
                     val side = row.getString("side")
                     val n = row.getLong("shares")
