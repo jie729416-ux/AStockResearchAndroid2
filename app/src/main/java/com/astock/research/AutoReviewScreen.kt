@@ -40,6 +40,9 @@ private fun reviewData(prefs:SharedPreferences, historicalBarsJson:String):List<
  var refresh by remember{mutableIntStateOf(0)}
  val historicalBarsJson=remember(refresh){HistoricalBarStore.from(context).readAllJson(prefs)}
   val rows=remember(refresh,historicalBarsJson){reviewData(prefs,historicalBarsJson)}
+ val autoReport=remember(refresh){prefs.getString("auto_daily_review_latest","")?: ""}
+ val autoReportStatus=remember(refresh){prefs.getString("auto_daily_review_status","尚未生成")?: "尚未生成"}
+ val autoReportTime=remember(refresh){prefs.getLong("auto_daily_review_generated_at",0L)}
  val latestDate=rows.maxOfOrNull{it.date}
  val latest=rows.filter{it.date==latestDate}.sortedByDescending{it.score}
  val prevDate=rows.filter{it.date<(latestDate?:"")}.maxOfOrNull{it.date}
@@ -60,6 +63,14 @@ private fun reviewData(prefs:SharedPreferences, historicalBarsJson:String):List<
       Text("板块强势股："+s.leaders.joinToString("、"){"${it.first} (${"%+.2f".format(it.second)}%)"},color=Color(0xFFB7C4D5),fontSize=10.sp)
      }}
     }
+   }
+  }
+  item{
+   Text("后台每日复盘 · $autoReportStatus",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)
+   if(autoReport.isBlank()) Text("首次生成将在后台任务执行后显示；需要本机已有有效历史日线。",color=Color(0xFFFFB36B),fontSize=11.sp)
+   else {
+    Text("生成时间："+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.CHINA).format(java.util.Date(autoReportTime)),color=Color(0xFF9EADBF),fontSize=10.sp)
+    Text(autoReport, color=Color(0xFFB7C4D5), fontSize=11.sp)
    }
   }
   item{Text("板块强度排名",color=Color.White,fontWeight=FontWeight.Bold)
