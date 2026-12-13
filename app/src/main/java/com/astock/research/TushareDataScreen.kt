@@ -6,6 +6,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -213,6 +215,16 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     var isLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
+    fun persistFinancialIndicators(stockCode: String, rows: List<JSONObject>) {
+        val old = runCatching { JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val map = linkedMapOf<String, JSONObject>()
+        for (i in 0 until old.length()) { val o = old.getJSONObject(i); map["\${o.optString("code")}-\${o.optString("end_date")}"] = o }
+        rows.forEach { map["$stockCode-\${it.optString("end_date")}"] = it }
+        val merged = JSONArray()
+        map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("end_date") }).forEach { merged.put(it) }
+        prefs.edit().putString("tushare_financial_indicators", merged.toString()).apply()
+    }
+
     fun persistBars(stockCode: String, bars: List<TushareDailyBar>) {
         val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
         val map = linkedMapOf<String, JSONObject>()
@@ -247,7 +259,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Tushare Pro 日线接入", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Text("官方 HTTPS API · 用户自己的 Token · 直接从手机请求，不经过本应用服务器", color = Color(0xFF9EADBF), fontSize = 11.sp)
         OutlinedTextField(tokenInput, { tokenInput = it.trim() }, modifier = Modifier.fillMaxWidth(),
@@ -271,6 +283,51 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             OutlinedTextField(startDate, { startDate = it.filter(Char::isDigit).take(8) }, modifier = Modifier.weight(1f), label = { Text("开始日期 YYYYMMDD") }, singleLine = true)
             OutlinedTextField(endDate, { endDate = it.filter(Char::isDigit).take(8) }, modifier = Modifier.weight(1f), label = { Text("结束日期 YYYYMMDD") }, singleLine = true)
         }
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
+            if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
+            else {
+                isLoading = true; message = "正在同步全量A股股票基础信息（需要相应积分权限）…"
+                Thread {
+                    val result = runCatching { TushareHttpClient.fetchStockBasic(TushareTokenVault.decrypt(encrypted)) }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { list ->
+                            onStockMasterUpdated(list)
+                            message = "股票基础信息同步成功：${list.size} 只上市股票。已合并到本地股票库。"
+                        }.onFailure { message = "股票库同步失败：${it.message ?: "权限或网络错误"}" }
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("同步全量A股股票库（需 2000 积分）") }
+
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
+            if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
+            else if (!code.matches(Regex("\\d{6}")) || !startDate.matches(Regex("\\d{8}")) ||
+                !endDate.matches(Regex("\\d{8}")) || startDate > endDate) {
+                message = "请检查股票代码和日期范围。"
+            } else {
+                val requestedCode = code; val requestedStart = startDate; val requestedEnd = endDate
+                isLoading = true; message = "正在获取单只股票财务指标（需要至少 2000 积分）…"
+                Thread {
+                    val result = runCatching {
+                        TushareHttpClient.fetchFinancialIndicators(TushareTokenVault.decrypt(encrypted), requestedCode, requestedStart, requestedEnd)
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { rows ->
+                            if (rows.isEmpty()) message = "接口请求成功，但该股票/报告期没有返回财务指标。"
+                            else {
+                                persistFinancialIndicators(requestedCode, rows)
+                                message = "已导入 ${rows.size} 条财务指标，可在“财务数据”页面查看。"
+                            }
+                        }.onFailure { message = "财务指标获取失败：${it.message ?: "权限或网络错误"}" }
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("获取财务指标（需至少 2000 积分）") }
+
         Button(onClick = {
             val encrypted = securePrefs.getString("token_enc", null)
             if (encrypted.isNullOrBlank()) {
@@ -304,7 +361,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         if (tokenConfigured) Text("Token 状态：已加密保存于本机 Android Keystore。", color = Color(0xFF55C2A5), fontSize = 10.sp)
         if (message.isNotBlank()) Text(message, color = if (message.startsWith("请求失败") || message.startsWith("保存失败")) Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
         Text("当前接入范围：daily 未复权日线，通常在交易日收盘后入库；成功后自动写入历史日线库，可用于回测，并更新行情快照供预警和风险面板使用。", color = Color(0xFF9EADBF), fontSize = 10.sp)
-        Text("权限与合规：Tushare 120 积分档可调用非复权日线；每日指标和财务数据通常至少需要 2000 积分，公告另需单独权限。服务协议为个人、非商业、不可转让许可；不得分享 Token 或转售/公开分发数据。请在 Tushare 官方账户核对当前权限和协议。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+        Text("权限与合规：非复权日线 120 积分起；全量股票基础信息与单只股票财务指标至少 2000 积分；全市场季度财务指标接口需 5000 积分，公告另需单独权限。服务协议为个人、非商业、不可转让许可；不得分享 Token 或转售/公开分发数据。请在 Tushare 官方账户核对当前权限和协议。", color = Color(0xFFFFB36B), fontSize = 10.sp)
         Text("注意：本页只在你主动点击时请求数据，不会后台自动刷新；不提供分钟级实时行情。", color = Color(0xFF9EADBF), fontSize = 10.sp)
     }
 }
