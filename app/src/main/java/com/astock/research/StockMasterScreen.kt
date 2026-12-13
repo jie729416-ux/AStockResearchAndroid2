@@ -31,7 +31,7 @@ internal fun StockMasterScreen(prefs: SharedPreferences) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         item {
             Text("证券主数据中心", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text("基于本机最近一次 Tushare stock_basic 同步结果；不联网自动刷新。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+            Text("基于 Tushare stock_basic 本机快照；后台任务每周自动检查更新（需 Token、接口权限及网络）。", color = Color(0xFF9EADBF), fontSize = 11.sp)
             Button(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新本地统计") }
         }
         item {
@@ -62,7 +62,7 @@ internal fun StockMasterScreen(prefs: SharedPreferences) {
             }
         }
         if (rows.isEmpty()) item {
-            Text("尚无证券主数据。请先在「Tushare接入」配置自己的 Token，并确认账户具备 stock_basic 接口权限，再主动同步股票库。", color = Color(0xFFFFB36B), fontSize = 12.sp)
+            Text("尚无证券主数据。请配置自己的 Tushare Token，并确认 stock_basic 接口权限；后台任务会自动尝试获取股票库。", color = Color(0xFFFFB36B), fontSize = 12.sp)
         }
         item {
             Text("数据边界：本页展示最近一次同步的上市证券快照；行业字段沿用数据源分类，不等同于完整概念题材映射，也不代表实时上市状态。同步权限、数据许可和更新日期需以 Tushare 官方账户及协议为准。", color = Color(0xFFFFB36B), fontSize = 10.sp)
