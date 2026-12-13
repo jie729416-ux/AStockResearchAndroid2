@@ -91,7 +91,7 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
     val prevDate=dates.firstOrNull{rotationDateKey(it)<rotationDateKey(date)}
     val previousStats=remember(stocksByDate,prevDate){prevDate?.let{sectorStats(it)}.orEmpty()}
     val previousRanks=previousStats.mapIndexed{index,row->row.name to index+1}.toMap()
-    val top5History=dates.filter{rotationDateKey(it)>=rotationDateKey(date)}.take(5)
+    val top5History=dates.filter{rotationDateKey(it)<=rotationDateKey(date)}.take(5)
     val streaks=remember(stocksByDate,top5History){
         val names=top5History.map{day->sectorStats(day).take(5).map{it.name}.toSet()}
         val all=names.flatten().distinct()
@@ -108,7 +108,7 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
             it.industry.contains(search.trim(),true)||it.concepts.any{tag->tag.contains(search.trim(),true)}
     }
 
-    LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
+    val shownLeaders=filtered.filter{it in leaders}\n    val shownFollowers=filtered.filter{it in followers}\n    val shownOthers=filtered.filter{it in others}\n\n    LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
         item{
             Text("强势股梯队 · 板块轮动",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
             Text("按统一交易日追踪行业排名变化，并观察领涨与跟涨样本。",color=Color(0xFF9EADBF),fontSize=11.sp)
@@ -145,14 +145,14 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
                 }
             }
         }
-        item{Text("领涨梯队 · ${leaders.size} 只",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)}
-        if(leaders.isEmpty())item{Text("当前样本没有符合领涨条件的股票。",color=Color(0xFF9EADBF),fontSize=11.sp)}
-        items(leaders.take(30)){stock->RotationStockRow(stock,"领涨")}
-        item{Text("跟涨梯队 · ${followers.size} 只",color=Color(0xFFFFB36B),fontWeight=FontWeight.Bold)}
-        if(followers.isEmpty())item{Text("当前样本没有符合跟涨条件的股票。",color=Color(0xFF9EADBF),fontSize=11.sp)}
-        items(followers.take(30)){stock->RotationStockRow(stock,"跟涨")}
-        item{Text("其他样本 · ${others.size} 只",color=Color.White,fontWeight=FontWeight.Bold)}
-        items(filtered.filter{it !in leaders && it !in followers}.take(30)){stock->RotationStockRow(stock,"观察")}
+        item{Text("领涨梯队 · ${shownLeaders.size} 只",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)}
+        if(shownLeaders.isEmpty())item{Text("当前样本没有符合领涨条件的股票。",color=Color(0xFF9EADBF),fontSize=11.sp)}
+        items(shownLeaders.take(30)){stock->RotationStockRow(stock,"领涨")}
+        item{Text("跟涨梯队 · ${shownFollowers.size} 只",color=Color(0xFFFFB36B),fontWeight=FontWeight.Bold)}
+        if(shownFollowers.isEmpty())item{Text("当前样本没有符合跟涨条件的股票。",color=Color(0xFF9EADBF),fontSize=11.sp)}
+        items(shownFollowers.take(30)){stock->RotationStockRow(stock,"跟涨")}
+        item{Text("其他样本 · ${shownOthers.size} 只",color=Color.White,fontWeight=FontWeight.Bold)}
+        items(shownOthers.take(30)){stock->RotationStockRow(stock,"观察")}
         item{Text("口径说明：行业取本地 stock_master_metadata；概念取用户导入的 concept_memberships；行情取 historical_bars。领涨定义为涨幅至少3%，或上涨且量比至少1.8并站上MA20；跟涨定义为上涨且量比至少1.2或站上MA20。板块排名按样本平均涨跌幅，连续前五按最近最多5个有数据交易日计算。以上均为本地样本观察规则，不是全A股实时强弱、资金流或投资建议。",color=Color(0xFFFFB36B),fontSize=10.sp)}
     }
 }
