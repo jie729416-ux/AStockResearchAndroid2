@@ -40,6 +40,15 @@ internal fun FinancialWorkbenchScreen(prefs: SharedPreferences) {
             }.sortedWith(compareBy<FinancialRecord> { it.code }.thenByDescending { it.period })
         }.getOrDefault(emptyList()))
     }
+    val rawTushareIndicators = prefs.getString("tushare_financial_indicators", "[]") ?: "[]"
+    val tushareIndicators = remember(rawTushareIndicators) {
+        runCatching {
+            val a = JSONArray(rawTushareIndicators)
+            (0 until a.length()).map { a.getJSONObject(it) }.sortedWith(
+                compareBy<JSONObject> { it.optString("code") }.thenByDescending { it.optString("end_date") }
+            )
+        }.getOrDefault(emptyList())
+    }
     var message by remember { mutableStateOf("") }
     var filterCode by remember { mutableStateOf("") }
 
@@ -85,6 +94,31 @@ internal fun FinancialWorkbenchScreen(prefs: SharedPreferences) {
                 Text("本地记录：${records.size} 条 · 覆盖 ${records.map { it.code }.distinct().size} 只股票", color = Color.White, fontSize = 12.sp)
                 OutlinedTextField(filterCode, { filterCode = it.take(24) }, modifier = Modifier.fillMaxWidth(), label = { Text("按代码或名称筛选") }, singleLine = true)
                 Text("格式：code,name,period,revenue,netProfit,operatingCashFlow,totalAssets,equity,eps,source。period 使用 2025FY、2025Q3 等格式；金额单位为万元。同比只与上一年同一期间比较。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+            }
+        }
+        if (tushareIndicators.isNotEmpty()) {
+            item {
+                Text("Tushare Pro 财务指标（官方接口数据）", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            items(tushareIndicators, key = { "${it.optString("code")}-${it.optString("end_date")}" }) { o ->
+                val roe = if (o.isNull("roe")) null else o.optDouble("roe")
+                val margin = if (o.isNull("netprofit_margin")) null else o.optDouble("netprofit_margin")
+                val debt = if (o.isNull("debt_to_assets")) null else o.optDouble("debt_to_assets")
+                val netprofitYoy = if (o.isNull("netprofit_yoy")) null else o.optDouble("netprofit_yoy")
+                val revenueYoy = if (o.isNull("or_yoy")) null else o.optDouble("or_yoy")
+                val ocfToRevenue = if (o.isNull("ocf_to_or")) null else o.optDouble("ocf_to_or")
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B)), shape = RoundedCornerShape(11.dp)) {
+                    Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${o.optString("code")} · 报告期 ${o.optString("end_date")}", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("公告日：${o.optString("ann_date")} · EPS：${if (o.isNull("eps")) "—" else fmtFin(o.optDouble("eps"))} · FCFF：${if (o.isNull("fcff")) "—" else fmtFin(o.optDouble("fcff"))}",
+                            color = Color(0xFFCFD8E3), fontSize = 10.sp)
+                        Text("ROE：${roe?.let { fmtFin(it) + "%" } ?: "—"} · 净利率：${margin?.let { fmtFin(it) + "%" } ?: "—"} · 资产负债率：${debt?.let { fmtFin(it) + "%" } ?: "—"}",
+                            color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        Text("净利润同比：${netprofitYoy?.let { fmtFin(it) + "%" } ?: "—"} · 营收同比：${revenueYoy?.let { fmtFin(it) + "%" } ?: "—"} · 经营现金流/营收：${ocfToRevenue?.let { fmtFin(it) + "%" } ?: "—"}",
+                            color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        Text("来源：Tushare Pro fina_indicator · 数据需结合公告日期与报告期理解", color = Color(0xFF9EADBF), fontSize = 9.sp)
+                    }
+                }
             }
         }
         items(filtered, key = { "${it.code}-${it.period}" }) { r ->
