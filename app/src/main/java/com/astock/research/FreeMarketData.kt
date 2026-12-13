@@ -418,7 +418,7 @@ internal fun FreeMarketDataScreen(context: Context, prefs: android.content.Share
     val success = remember(refresh) { prefs.getInt("free_market_sync_success_count", 0) }
     val failed = remember(refresh) { prefs.getInt("free_market_sync_failed_count", 0) }
     val rows = remember(refresh) { prefs.getInt("free_market_sync_rows", 0) }
-    val coverage = remember(refresh) { runCatching { HistoricalBarStore.from(context).coverageSummary(prefs) }.getOrDefault("本地数据统计暂不可用") }
+    val coverage = remember(refresh) { runCatching { HistoricalBarStore.from(context).coverageSummary(prefs, universeCount) }.getOrDefault("本地数据统计暂不可用") }
     val lastTime = if (lastSuccess > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(lastSuccess)) else "暂无"
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("免费行情自动下载", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
