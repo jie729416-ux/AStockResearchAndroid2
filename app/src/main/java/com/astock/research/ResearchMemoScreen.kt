@@ -91,7 +91,7 @@ internal fun ResearchMemoScreen(prefs: SharedPreferences) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        if (!code.matches(Regex("\\\\d{6}")) || name.isBlank() || thesis.isBlank()) {
+                        if (!code.matches(Regex("\\d{6}")) || name.isBlank() || thesis.isBlank()) {
                             message = "请填写六位代码、股票名称和核心投资逻辑。"
                         } else {
                             val memo = ResearchMemo(code, name.trim(), thesis.trim(), catalysts.trim(), risks.trim(),
