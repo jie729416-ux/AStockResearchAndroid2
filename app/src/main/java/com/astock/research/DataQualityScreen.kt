@@ -34,6 +34,21 @@ private data class WatchCoverage(
     val source: String, val adjustment: String, val validRows: Int
 )
 
+private fun parseTradeDate(value: String): LocalDate? {
+    val text = value.trim()
+    val patterns = listOf(
+        java.time.format.DateTimeFormatter.ISO_LOCAL_DATE,
+        java.time.format.DateTimeFormatter.BASIC_ISO_DATE,
+        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.ROOT)
+    )
+    return patterns.firstNotNullOfOrNull { formatter ->
+        runCatching { LocalDate.parse(text, formatter) }.getOrNull()
+    }
+}
+
+private fun canonicalTradeDate(value: String): String =
+    parseTradeDate(value)?.toString() ?: value.trim()
+
 private fun parseSnapshotTime(value: String): Long? {
     if (value.isBlank()) return null
     val patterns = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss",
@@ -82,14 +97,14 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
     val coverage = remember(bars, watchCodes, masterNames, customNames) {
         val grouped = bars.groupBy { it.code }
         watchCodes.sorted().map { code ->
-            val rows = grouped[code].orEmpty().sortedBy { it.date }
+            val rows = grouped[code].orEmpty().sortedBy { parseTradeDate(it.date) }
             val valid = rows.filter { b ->
-                b.code.matches(Regex("\\d{6}")) && runCatching { LocalDate.parse(b.date) }.isSuccess &&
+                b.code.matches(Regex("\\d{6}")) && parseTradeDate(b.date) != null &&
                     listOf(b.open,b.high,b.low,b.close,b.volume).all { it.isFinite() } &&
                     b.open>0 && b.high>=maxOf(b.open,b.close,b.low) && b.low<=minOf(b.open,b.close,b.high) && b.close>0 && b.volume>=0
             }
             val latest = valid.lastOrNull()
-            WatchCoverage(code, masterNames[code] ?: customNames[code] ?: code, rows.size, latest?.date ?: "暂无",
+            WatchCoverage(code, masterNames[code] ?: customNames[code] ?: code, rows.size, latest?.let { canonicalTradeDate(it.date) } ?: "暂无",
                 latest?.source?.ifBlank { "来源不明" } ?: "无有效日线", latest?.adjustment?.ifBlank { "复权口径未知" } ?: "—", valid.size)
         }
     }
@@ -108,22 +123,24 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
     val issues = remember(bars, snapshots) {
         val found = mutableListOf<QualityIssue>()
         val seen = mutableSetOf<String>()
-        val validByCode = bars.filter { it.code.matches(Regex("\\d{6}")) && runCatching { LocalDate.parse(it.date) }.isSuccess }
+        val validByCode = bars.filter { it.code.matches(Regex("\\d{6}")) && parseTradeDate(it.date) != null }
             .groupBy { it.code }
         bars.forEach { b ->
-            val key = "${b.code}-${b.date}"
+            val key = "${b.code}-${canonicalTradeDate(b.date)}"
             if (!seen.add(key)) found += QualityIssue(b.code, b.date, "错误", "同一股票同一日期存在重复记录")
             if (!b.code.matches(Regex("\\d{6}"))) found += QualityIssue(b.code, b.date, "错误", "股票代码不是六位数字")
-            if (runCatching { LocalDate.parse(b.date) }.isFailure) found += QualityIssue(b.code, b.date, "错误", "日期格式无效，应为 YYYY-MM-DD")
+            if (parseTradeDate(b.date) == null) found += QualityIssue(b.code, b.date, "错误", "日期格式无法识别，支持 YYYY-MM-DD、YYYYMMDD 或 YYYY/MM/DD")
             if (listOf(b.open, b.high, b.low, b.close).any { !it.isFinite() || it <= 0.0 }) {
                 found += QualityIssue(b.code, b.date, "错误", "OHLC 价格存在非数值、零值或负值")
             } else if (b.high < maxOf(b.open, b.close, b.low) || b.low > minOf(b.open, b.close, b.high)) {
                 found += QualityIssue(b.code, b.date, "错误", "最高价/最低价与开盘价、收盘价区间不一致")
             }
             if (!b.volume.isFinite() || b.volume < 0.0) found += QualityIssue(b.code, b.date, "错误", "成交量为负数或无效值")
+            if (b.source.isBlank()) found += QualityIssue(b.code, b.date, "复核", "缺少数据来源，无法追溯该条日线")
+            if (b.adjustment.isBlank()) found += QualityIssue(b.code, b.date, "复核", "缺少复权口径，跨来源分析或回测前需确认")
         }
         validByCode.forEach { (code, rows) ->
-            val ordered = rows.sortedBy { it.date }
+            val ordered = rows.sortedBy { parseTradeDate(it.date) }
             ordered.zipWithNext().forEach { (prev, next) ->
                 if (prev.close > 0 && next.close > 0) {
                     val change = (next.close / prev.close - 1.0) * 100.0
@@ -131,7 +148,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                         found += QualityIssue(code, next.date, "复核", "相邻收盘价变化 ${String.format(Locale.CHINA, "%.1f", change)}%，请核对除权、停复牌或数据源")
                     }
                 }
-                val gap = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(prev.date), LocalDate.parse(next.date)) }.getOrDefault(0)
+                val gap = runCatching { ChronoUnit.DAYS.between(parseTradeDate(prev.date), parseTradeDate(next.date)) }.getOrDefault(0)
                 if (gap > 7) found += QualityIssue(code, next.date, "复核", "与上一条记录间隔 ${gap} 个自然日，可能缺少交易日数据")
             }
         }
