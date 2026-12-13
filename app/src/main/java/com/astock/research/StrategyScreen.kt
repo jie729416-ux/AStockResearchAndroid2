@@ -56,19 +56,19 @@ private fun sSignal(b:List<SBar>,i:Int,type:String):SSignal{
   else->SSignal(score>=60,c[i]<m20,score,"多项技术条件共振 "+score+"分")
  }
 }
-private fun sBacktest(b:List<SBar>,type:String,initial:Double,commissionBps:Double,stampBps:Double,slippageBps:Double):SStats?{
+private fun sBacktest(b:List<SBar>,type:String,initial:Double,commissionBps:Double,stampBps:Double,slippageBps:Double,maxHoldingDays:Int=20,startIndex:Int=26):SStats?{
  if(b.size<80||initial<=0)return null
  var cash=initial;var shares=0L;var entry=0.0;var entryDate="";var held=0
  val trades=mutableListOf<STrade>();var peak=initial;var dd=0.0
  val fee=commissionBps/10000;val tax=stampBps/10000;val slip=slippageBps/10000
- for(day in 26 until b.size){
+ for(day in max(26,startIndex.coerceAtLeast(26)) until b.size){
   val sig=sSignal(b,day-1,type);val px=b[day].open
   if(shares==0L&&sig.buy){
    val buy=px*(1+slip);val lots=floor(cash/(buy*(1+fee)*100)).toLong().coerceAtLeast(0)
    if(lots>0){shares=lots*100;entry=buy;entryDate=b[day].date;held=0;cash-=shares*buy*(1+fee)}
   }else if(shares>0){
    held++
-   if(sig.sell||held>=20||day==b.lastIndex){
+   if(sig.sell||held>=maxHoldingDays.coerceIn(1,120)||day==b.lastIndex){
     val sell=px*(1-slip);cash+=shares*sell*(1-fee-tax)
     trades+=STrade(entryDate,b[day].date,(sell*(1-fee-tax)/(entry*(1+fee))-1)*100);shares=0
    }
@@ -86,13 +86,13 @@ private fun sBacktest(b:List<SBar>,type:String,initial:Double,commissionBps:Doub
 @Composable
 internal fun StrategyScreen(prefs:SharedPreferences){
  var strategy by remember{mutableStateOf(sNames.first())};var code by remember{mutableStateOf("")}
- var capital by remember{mutableStateOf("100000")};var commission by remember{mutableStateOf("3")};var stamp by remember{mutableStateOf("5")};var slip by remember{mutableStateOf("5")};var run by remember{mutableStateOf(false)}
+ var capital by remember{mutableStateOf("100000")};var commission by remember{mutableStateOf("3")};var stamp by remember{mutableStateOf("5")};var slip by remember{mutableStateOf("5")};var horizonDays by remember{mutableIntStateOf(20)};var run by remember{mutableStateOf(false)}
  val bars=remember{runCatching{
   val a=JSONArray(prefs.getString("historical_bars","[]")?:"[]")
   (0 until a.length()).mapNotNull{n->val o=a.getJSONObject(n);val x=SBar(o.optString("code"),o.optString("date"),o.optDouble("open"),o.optDouble("high"),o.optDouble("low"),o.optDouble("close"),o.optDouble("volume"));if(x.code.matches(Regex("\\d{6}"))&&x.open>0&&x.close>0&&x.high>=max(x.open,x.close)&&x.low<=min(x.open,x.close))x else null}.groupBy{it.code}.mapValues{it.value.distinctBy{x->x.date}.sortedBy{x->x.date}}
  }.getOrDefault(emptyMap())}
  val candidates=bars.mapNotNull{(c,series)->if(series.size<30)null else{val s=sSignal(series,series.lastIndex,strategy);if(s.buy)Triple(c,series.last(),s)else null}}.sortedByDescending{it.third.score}
- val selected=bars[code];val stats=if(run&&selected!=null)sBacktest(selected,strategy,capital.toDoubleOrNull()?:0.0,commission.toDoubleOrNull()?:0.0,stamp.toDoubleOrNull()?:0.0,slip.toDoubleOrNull()?:0.0)else null
+ val selected=bars[code];val splitIndex=selected?.size?.let{(it*0.7).toInt().coerceIn(26,(it-1).coerceAtLeast(26))}?:26;val stats=if(run&&selected!=null)sBacktest(selected,strategy,capital.toDoubleOrNull()?:0.0,commission.toDoubleOrNull()?:0.0,stamp.toDoubleOrNull()?:0.0,slip.toDoubleOrNull()?:0.0,horizonDays)else null;val oosStats=if(run&&selected!=null&&selected.size>=80)sBacktest(selected,strategy,capital.toDoubleOrNull()?:0.0,commission.toDoubleOrNull()?:0.0,stamp.toDoubleOrNull()?:0.0,slip.toDoubleOrNull()?:0.0,horizonDays,splitIndex)else null
  LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
   item{
    Text("策略选股 · 公式研究与回测",color=Color.White,fontWeight=FontWeight.Bold,fontSize=19.sp)
@@ -108,7 +108,7 @@ internal fun StrategyScreen(prefs:SharedPreferences){
    }}
   }
   item{
-   Divider(color=Color(0xFF34445A));Text("单股历史回测",color=Color.White,fontWeight=FontWeight.Bold)
+   Divider(color=Color(0xFF34445A));Text("策略周期 · 短中长线",color=Color.White,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf(5 to "短线5日",20 to "中线20日",60 to "长线60日").forEach{(days,label)->FilterChip(selected=horizonDays==days,onClick={horizonDays=days;run=false},label={Text(label,fontSize=10.sp)})}};Text("持有上限 $horizonDays 个交易日；出现策略退出信号时提前退出。",color=Color(0xFF9EADBF),fontSize=10.sp);Text("单股历史回测",color=Color.White,fontWeight=FontWeight.Bold)
    OutlinedTextField(code,{code=it.filter(Char::isDigit).take(6);run=false},modifier=Modifier.fillMaxWidth(),label={Text("六位股票代码")},singleLine=true)
    Text("有效日线："+(selected?.size?:0)+" 条（至少80条）",color=Color(0xFF9EADBF),fontSize=10.sp)
    OutlinedTextField(capital,{capital=it.filter{c->c.isDigit()||c=='.'}},modifier=Modifier.fillMaxWidth(),label={Text("初始资金（元）")},singleLine=true)
@@ -121,14 +121,14 @@ internal fun StrategyScreen(prefs:SharedPreferences){
    if(run){
     if(stats==null)Text("数据不足或无法回测，请导入至少80条有效日线。",color=Color(0xFFFFB36B),fontSize=11.sp)
     else{
-     Text("回测统计",color=Color.White,fontWeight=FontWeight.Bold)
+     Text("全样本回测统计",color=Color.White,fontWeight=FontWeight.Bold)
      sMetric("胜率",stats.winRate,"%");sMetric("交易次数",stats.trades.toDouble(),"笔");sMetric("累计收益",stats.total,"%");sMetric("年化收益",stats.annual,"%");sMetric("最大回撤",stats.drawdown,"%");sMetric("盈亏比",stats.pf,"");sMetric("平均盈利",stats.avgWin,"%");sMetric("平均亏损",stats.avgLoss,"%")
      Text("最近交易",color=Color.White,fontWeight=FontWeight.Bold)
-     stats.history.forEach{x->Text(x.entry+" → "+x.exit+"  "+String.format(java.util.Locale.CHINA,"%.2f%%",x.pnl),color=if(x.pnl>=0)Color(0xFF55C2A5)else Color(0xFFFF8B80),fontSize=10.sp)}
+     stats.history.forEach{x->Text(x.entry+" → "+x.exit+"  "+String.format(java.util.Locale.CHINA,"%.2f%%",x.pnl),color=if(x.pnl>=0)Color(0xFF55C2A5)else Color(0xFFFF8B80),fontSize=10.sp)};Divider(color=Color(0xFF34445A));Text("样本外验证（前70%形成区间，后30%独立测试）",color=Color.White,fontWeight=FontWeight.Bold);if(oosStats==null)Text("样本外数据不足，至少需要80条有效日线。",color=Color(0xFFFFB36B),fontSize=10.sp)else{Text("测试区间：${selected?.getOrNull(splitIndex)?.date?: "—"} 至 ${selected?.lastOrNull()?.date?: "—"}",color=Color(0xFF9EADBF),fontSize=10.sp);sMetric("样本外收益",oosStats.total,"%");sMetric("样本外年化",oosStats.annual,"%");sMetric("样本外最大回撤",oosStats.drawdown,"%");sMetric("样本外交易次数",oosStats.trades.toDouble(),"笔");sMetric("样本外胜率",oosStats.winRate,"%");if(oosStats.trades<10)Text("样本外交易少于10笔，统计不稳定，不宜据此判断策略有效。",color=Color(0xFFFFB36B),fontSize=10.sp)}
      if(stats.trades<30)Text("样本不足：少于30笔交易，胜率统计可靠性较低。",color=Color(0xFFFFB36B),fontSize=11.sp)
     }
    }
-   Text("研究限制：仅单股、单策略初步回测；按下一交易日开盘成交、100股整数手，估算佣金、印花税和滑点。未完整模拟涨跌停无法成交、停牌、退市股、历史成分股、复权分红、费率历史变化及市场冲击。胜率不保证90%，历史表现不代表未来。",color=Color(0xFFFFB36B),fontSize=10.sp)
+   Text("研究限制：样本外测试沿用前段历史作为指标预热，后段不参与策略选择；仍属于单股历史验证，不能替代滚动走步和跨股票验证。按下一交易日开盘成交、100股整数手，估算佣金、印花税和滑点。未完整模拟涨跌停无法成交、停牌、退市股、历史成分股、复权分红、费率历史变化及市场冲击。胜率不保证90%，历史表现不代表未来。",color=Color(0xFFFFB36B),fontSize=10.sp)
   }
  }
 }
