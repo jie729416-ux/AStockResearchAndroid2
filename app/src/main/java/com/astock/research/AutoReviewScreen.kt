@@ -17,6 +17,8 @@ private fun reviewData(prefs:SharedPreferences):List<SectorDay>{
  val sectors=mutableMapOf<String,String>()
  listOf("600519" to "白酒","000858" to "白酒","300750" to "动力电池","002594" to "新能源汽车","601318" to "保险","600036" to "银行","000333" to "家电","601899" to "有色金属","600900" to "公用事业","688981" to "半导体").forEach{sectors[it.first]=it.second}
  prefs.getStringSet("custom_stocks",emptySet())?.forEach{row->val p=row.split("\t");if(p.size>=3)sectors[p[0]]=p[2]}
+ val master=runCatching{JSONArray(prefs.getString("stock_master_metadata","[]")?:"[]")}.getOrDefault(JSONArray())
+ for(i in 0 until master.length()){val o=master.optJSONObject(i)?:continue;val code=o.optString("code");val industry=o.optString("industry").trim();if(code.matches(Regex("\\d{6}"))&&industry.isNotBlank())sectors[code]=industry}
  val a=JSONArray(prefs.getString("historical_bars","[]")?:"[]")
  val bars=(0 until a.length()).mapNotNull{i->val o=a.getJSONObject(i);val b=RBar(o.optString("code"),o.optString("date"),o.optDouble("close"),o.optDouble("volume"));if(b.code.matches(Regex("\\d{6}"))&&b.date.isNotBlank()&&b.close>0&&b.volume>=0)b else null}.groupBy{it.code}.mapValues{it.value.distinctBy{b->b.date}.sortedBy{b->b.date}}
  val eligible=bars.mapNotNull{(code,series)->val sector=sectors[code]?:return@mapNotNull null;if(series.size<21)null else Triple(sector,code,series)}
