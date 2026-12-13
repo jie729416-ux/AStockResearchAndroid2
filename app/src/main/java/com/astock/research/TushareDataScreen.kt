@@ -72,7 +72,7 @@ internal data class TushareAnnouncement(
     val title: String, val url: String, val recTime: String
 )
 
-private data class TushareDailyBar(
+internal data class TushareDailyBar(
     val date: String, val open: Double, val high: Double, val low: Double,
     val close: Double, val volume: Long, val pctChange: Double?
 )
