@@ -158,8 +158,8 @@ private object TushareHttpClient {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
             code.firstOrNull() == '6' || code.firstOrNull() == '9' -> "$code.SH"
-            code.firstOrNull() in listOf('0', '2', '3') -> "$code.SZ"
-            code.firstOrNull() in listOf('4', '8') -> "$code.BJ"
+            (code.startsWith("0") || code.startsWith("2") || code.startsWith("3")) -> "$code.SZ"
+            (code.startsWith("4") || code.startsWith("8")) -> "$code.BJ"
             else -> throw IllegalArgumentException("暂不支持该股票代码的交易所后缀映射")
         }
         val names = "ts_code,ann_date,end_date,eps,fcff,roe,roe_waa,roa,netprofit_margin,grossprofit_margin,ocf_to_or,debt_to_assets,netprofit_yoy,or_yoy,ocf_yoy"
