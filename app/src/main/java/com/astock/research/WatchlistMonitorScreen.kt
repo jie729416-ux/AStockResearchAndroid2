@@ -61,7 +61,7 @@ internal fun WatchlistMonitorScreen(prefs:SharedPreferences) {
         }?.toMap().orEmpty()
     }
     val rows=remember(refresh,watch,master,custom){
-        val a=runCatching{JSONArray(prefs.getString("historical_bars","[]")?: "[]")}.getOrDefault(JSONArray())
+        val a=runCatching{JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))}.getOrDefault(JSONArray())
         val grouped=(0 until a.length()).mapNotNull{i->
             val o=a.optJSONObject(i)?:return@mapNotNull null
             val code=o.optString("code");val date=o.optString("date")
