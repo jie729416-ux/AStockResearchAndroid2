@@ -225,6 +225,6 @@ private fun buildLocalReportText(prefs: SharedPreferences): String {
     }.onFailure { out.append("公告元数据读取失败：").append(it.message).append("\n") }
 
     out.append("\n数据边界与免责声明\n")
-    out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token 和对应权限），不提供分钟级实时行情；完整财务报表仍需另行导入；公告元数据可通过单独开通权限的 Tushare anns_d 接口按需获取。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
+    out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token）和盘中实时日线 rt_k（需单独开通 A 股日线 RT 权限），不提供分钟级实时行情；完整财务报表仍需另行导入；公告元数据可通过单独开通权限的 Tushare anns_d 接口按需获取。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
     return out.toString()
 }
