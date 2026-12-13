@@ -286,7 +286,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         }
         OutlinedTextField(batchCodes, { batchCodes = it.take(1000) }, modifier = Modifier.fillMaxWidth(),
             label = { Text("批量日线股票代码（逗号分隔，默认自选股）") },
-            supportingText = { Text("例如：600000,000001,300750。每只股票单独请求，按接口频率限制依次执行。") })
+            supportingText = { Text("例如：600000,000001,300750。每批最多 10 只；每只股票单独请求，按接口频率限制依次执行。") })
         Button(onClick = {
             val encrypted = securePrefs.getString("token_enc", null)
             if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
@@ -371,6 +371,8 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             } else if (codes.isEmpty() || !startDate.matches(Regex("\\d{8}")) ||
                 !endDate.matches(Regex("\\d{8}")) || startDate > endDate) {
                 message = "请填写至少一个有效六位股票代码，并检查日期范围。"
+            } else if (codes.size > 10) {
+                message = "为控制请求频率和本地存储，每批最多同步 10 只股票。请分批执行。"
             } else {
                 val requestedStart = startDate
                 val requestedEnd = endDate
