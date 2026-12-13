@@ -254,7 +254,14 @@ private fun ResearchApp() {
                 "估值" -> DcfValuationScreen(prefs)
                 "回测" -> BacktestScreen(prefs)
                 "报告导出" -> ResearchReportScreen(prefs)
-                "Tushare接入" -> TushareDataScreen(prefs)
+                "Tushare接入" -> TushareDataScreen(prefs) { imported ->
+                    val importedCodes = imported.map { it.code }.toSet()
+                    val staticCodes = stocks.map { it.code }.toSet()
+                    val merged = (customStocks.filterNot { it.code in importedCodes } + imported.filterNot { it.code in staticCodes })
+                        .distinctBy { it.code }
+                    customStocks = merged
+                    prefs.edit().putStringSet("custom_stocks", merged.map { "${it.code}\\t${it.name}\\t${it.sector}" }.toSet()).apply()
+                }
                 "数据质检" -> DataQualityScreen(prefs)
                 "研究" -> ResearchDetail(current, watch.contains(current.code), prefs, {
                     watch = watch + current.code
