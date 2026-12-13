@@ -67,7 +67,7 @@ private fun parseSnapshotTime(value: String): Long? {
 internal fun DataQualityScreen(prefs: SharedPreferences) {
      val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
-    val raw = HistoricalBarStore.from(context).readAllJson(prefs)
+    val raw = remember(refreshKey) { HistoricalBarStore.from(context).readAllJson(prefs) }
     val manifestRaw = prefs.getString("daily_data_manifest", "{}") ?: "{}"
     val snapshotRaw = prefs.getString("manual_quotes", "[]") ?: "[]"
     val bars = remember(raw, refreshKey) {
