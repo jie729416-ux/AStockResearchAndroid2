@@ -33,9 +33,11 @@ private data class BacktestResult(
 
 private fun calculateSmaBacktest(
     bars: List<HistoricalBar>, shortPeriod: Int, longPeriod: Int,
-    initialCash: Double, commissionBps: Double, slippageBps: Double
+    initialCash: Double, commissionBps: Double, slippageBps: Double,
+    evaluationStartIndex: Int = 0
 ): BacktestResult? {
-    if (bars.size < longPeriod + 2 || shortPeriod < 2 || shortPeriod >= longPeriod || initialCash <= 0) return null
+    if (bars.size < longPeriod + 2 || shortPeriod < 2 || shortPeriod >= longPeriod ||
+        initialCash <= 0 || evaluationStartIndex < 0 || evaluationStartIndex >= bars.size) return null
     val closes = bars.map { it.close }
     fun sma(end: Int, period: Int): Double = (end - period + 1..end).map { closes[it] }.average()
     val commission = commissionBps / 10000.0
@@ -52,7 +54,7 @@ private fun calculateSmaBacktest(
     var peak = initialCash
     var maxDrawdown = 0.0
 
-    for (day in 1 until bars.size) {
+    for (day in maxOf(1, evaluationStartIndex) until bars.size) {
         val signal = day - 1
         if (signal >= longPeriod && signal - 1 >= longPeriod - 1) {
             val currentShort = sma(signal, shortPeriod)
@@ -94,8 +96,51 @@ private fun calculateSmaBacktest(
     }
     val finalEquity = cash + shares * bars.last().close
     val returnPct = (finalEquity / initialCash - 1) * 100
-    val annualized = if (bars.size > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (bars.size - 1)) - 1) * 100 else -100.0
-    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, slippageCosts, bars.size, if (completed > 0) wins * 100.0 / completed else 0.0, if (netLoss > 0) netProfit / netLoss else null, netProfit, netLoss)
+    val evaluationDays = bars.size - evaluationStartIndex
+    val annualized = if (evaluationDays > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (evaluationDays - 1)) - 1) * 100 else -100.0
+    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, slippageCosts, evaluationDays, if (completed > 0) wins * 100.0 / completed else 0.0, if (netLoss > 0) netProfit / netLoss else null, netProfit, netLoss)
+}
+
+ 
+private data class WalkForwardFold(
+    val label: String, val startDate: String, val endDate: String, val result: BacktestResult
+)
+private data class WalkForwardResult(
+    val folds: List<WalkForwardFold>, val compoundedReturnPct: Double,
+    val totalCompletedTrades: Int, val winRatePct: Double, val profitFactor: Double?
+)
+
+private fun calculateWalkForward(
+    bars: List<HistoricalBar>, shortPeriod: Int, longPeriod: Int,
+    initialCash: Double, commissionBps: Double, slippageBps: Double
+): WalkForwardResult? {
+    // First half is an expanding warm-up/history window; the remaining dates are split
+    // into three strictly chronological, non-overlapping out-of-sample test folds.
+    val warmup = maxOf(longPeriod + 2, bars.size / 2)
+    val remaining = bars.size - warmup
+    if (remaining < 60) return null
+    val first = remaining / 3
+    val second = remaining / 3
+    val sizes = listOf(first, second, remaining - first - second)
+    var start = warmup
+    val folds = mutableListOf<WalkForwardFold>()
+    sizes.forEachIndexed { index, size ->
+        val end = start + size
+        if (size < 20 || end > bars.size) return null
+        val prefix = bars.take(end)
+        val result = calculateSmaBacktest(prefix, shortPeriod, longPeriod, initialCash,
+            commissionBps, slippageBps, evaluationStartIndex = start) ?: return null
+        folds += WalkForwardFold("第${index + 1}段", bars[start].date, bars[end - 1].date, result)
+        start = end
+    }
+    val totalTrades = folds.sumOf { it.result.completedTrades }
+    val totalWins = folds.sumOf { (it.result.winRatePct * it.result.completedTrades / 100.0).toInt() }
+    val netProfit = folds.sumOf { it.result.netProfit }
+    val netLoss = folds.sumOf { it.result.netLoss }
+    val compounded = folds.fold(1.0) { acc, fold -> acc * (1.0 + fold.result.returnPct / 100.0) }
+    return WalkForwardResult(folds, (compounded - 1.0) * 100.0, totalTrades,
+        if (totalTrades > 0) totalWins * 100.0 / totalTrades else 0.0,
+        if (netLoss > 0) netProfit / netLoss else null)
 }
 
 @Composable
@@ -119,6 +164,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
     var commissionBps by remember { mutableStateOf("3") }
     var slippageBps by remember { mutableStateOf("5") }
     var result by remember { mutableStateOf<BacktestResult?>(null) }
+    var walkForwardResult by remember { mutableStateOf<WalkForwardResult?>(null) }
 
     fun persist(next: List<HistoricalBar>) {
         history = next
@@ -206,6 +252,22 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                         else -> ""
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
+                OutlinedButton(onClick = {
+                    val s = shortPeriod.toIntOrNull() ?: 0
+                    val l = longPeriod.toIntOrNull() ?: 0
+                    val cash = initialCash.toDoubleOrNull() ?: 0.0
+                    val fee = commissionBps.toDoubleOrNull() ?: 0.0
+                    val slip = slippageBps.toDoubleOrNull() ?: 0.0
+                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
+                    val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
+                    walkForwardResult = if (validInputs && dataGatePassed) calculateWalkForward(selectedBars, s, l, cash, fee, slip) else null
+                    message = when {
+                        hasMixedAdjustment -> "滚动验证已阻止：请先统一该股票历史日线的复权口径。"
+                        hasUnknownAdjustment && !confirmUnknownAdjustment -> "滚动验证已阻止：请先确认数据复权口径。"
+                        walkForwardResult == null -> "滚动样本外验证至少需要 60 个测试交易日，并提供足够的前置均线历史；请检查样本长度和参数。"
+                        else -> ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("运行三段滚动样本外验证") }
                 result?.let { r ->
                     Text("回测结果", color = Color.White, fontWeight = FontWeight.Bold)
                     BacktestMetric("期末资产", r.finalEquity, false)
@@ -223,6 +285,16 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     else if (r.completedTrades < 30) Text("样本不足：仅 ${r.completedTrades} 笔已完成交易，胜率和盈利因子容易受个别交易影响；建议至少 30 笔，并进一步做样本外验证。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     if (r.openShares > 0) Text("期末仍持仓；区间收益含未实现盈亏，但胜率/盈利因子仅统计已完成交易。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     Text("样本日数：${r.bars}；最大回撤按每日收盘权益相对历史峰值计算；年化按 252 个交易日近似，未校正缺失交易日。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                }
+                walkForwardResult?.let { wf ->
+                    Text("滚动样本外验证（固定参数）", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("前三段按时间顺序连续测试，前置历史只用于计算均线；每段测试独立从初始资金开始，不跨段持仓。三段复合收益：${fmtBt(wf.compoundedReturnPct)}% · 完成交易：${wf.totalCompletedTrades} · 汇总胜率：${fmtBt(wf.winRatePct)}% · 汇总净利润因子：${wf.profitFactor?.let { fmtBt(it) } ?: "不可计算"}", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                    wf.folds.forEach { fold ->
+                        Text("${fold.label}：${fold.startDate} 至 ${fold.endDate}", color = Color(0xFFB7C4D5), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        Text("区间收益 ${fmtBt(fold.result.returnPct)}% · 最大回撤 ${fmtBt(fold.result.maxDrawdownPct)}% · 完成交易 ${fold.result.completedTrades} · 胜率 ${fmtBt(fold.result.winRatePct)}%", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                    }
+                    if (wf.totalCompletedTrades < 30) Text("样本警告：三段合计仅 ${wf.totalCompletedTrades} 笔完整交易，统计不稳定，不能据此认定策略有效。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                    Text("注意：本验证不进行参数寻优；每段重置资金、不跨段持仓，结果是固定双均线规则的连续时间切片检验，不等于真实组合连续交易，也未解决幸存者偏差、公司行动和全部交易摩擦。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 }
                 Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点，并分别估算两项成本。回测前会检查数据复权口径；混合复权口径禁止运行，未知口径需人工确认。仍未计印花税、过户费、分红、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
             }
