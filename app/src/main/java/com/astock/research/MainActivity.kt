@@ -217,12 +217,12 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("研究工作台 · 3.42.0", color = Muted, fontSize = 12.sp)
+                    Text("研究工作台 · 3.42.1", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地研究 · 自动后台更新", color = Accent, fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 pages.drop(4).forEach { p -> FilterChip(selected = page == p, onClick = { page = p }, label = { Text(p) }) }
             }
             Spacer(Modifier.height(10.dp))
