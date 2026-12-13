@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +22,7 @@ private data class ConceptStat(val concept: String, val members: Int, val sample
 
 @Composable
 internal fun ConceptBoardScreen(prefs: SharedPreferences) {
+    val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var importText by remember { mutableStateOf("") }
     var queryCode by remember { mutableStateOf("") }
@@ -35,7 +37,7 @@ internal fun ConceptBoardScreen(prefs: SharedPreferences) {
         }.distinctBy { "${it.code}|${it.concept}" }
     }
     val bars = remember(refresh) {
-        val array = JSONArray(prefs.getString("historical_bars", "[]") ?: "[]")
+        val array = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
         (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
             val code = o.optString("code")
