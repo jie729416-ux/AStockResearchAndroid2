@@ -263,6 +263,7 @@ private fun ResearchApp() {
                 "概念板块" -> ConceptBoardScreen(prefs)
                 "联动分析" -> SectorConceptLinkScreen(prefs)
                 "轮动追踪" -> RotationTrackerScreen(prefs)
+                "轮动追踪" -> RotationTrackerScreen(prefs)
                 "Tushare接入" -> TushareDataScreen(prefs) { imported ->
                     val importedCodes = imported.map { it.code }.toSet()
                     val staticCodes = stocks.map { it.code }.toSet()
