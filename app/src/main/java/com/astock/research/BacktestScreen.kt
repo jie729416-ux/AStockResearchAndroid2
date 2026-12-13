@@ -16,11 +16,14 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 private data class HistoricalBar(
     val code: String, val date: String, val open: Double, val high: Double,
     val low: Double, val close: Double, val volume: Long
 )
+private data class HistoricalImportResult(val bars: List<HistoricalBar>, val skipped: Int, val duplicates: Int)
 private data class BacktestResult(
     val finalEquity: Double, val returnPct: Double, val annualizedPct: Double,
     val maxDrawdownPct: Double, val completedTrades: Int, val openShares: Long,
@@ -119,10 +122,10 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
         if (uri != null) runCatching {
             val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("无法读取文件")
             val parsed = parseHistoricalCsv(raw)
-            require(parsed.isNotEmpty()) { "没有有效日线数据，请检查 CSV 格式。" }
-            persist((history.filterNot { old -> parsed.any { it.code == old.code && it.date == old.date } } + parsed)
+            require(parsed.bars.isNotEmpty()) { "没有有效日线数据；原有数据未被覆盖。" }
+            persist((history.filterNot { old -> parsed.bars.any { it.code == old.code && it.date == old.date } } + parsed.bars)
                 .sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date }))
-            message = "成功导入 ${parsed.size} 条日线记录。"
+            message = "导入完成：有效 ${parsed.bars.size} 条，跳过 ${parsed.skipped} 条，重复日期 ${parsed.duplicates} 条。"
             result = null
         }.onFailure { message = "导入失败：${it.message ?: "格式错误"}" }
     }
@@ -196,28 +199,87 @@ private fun BacktestMetric(title: String, value: Double, percent: Boolean, color
     }
 }
 
-private fun parseHistoricalCsv(raw: String): List<HistoricalBar> {
-    val byKey = linkedMapOf<String, HistoricalBar>()
-    raw.lineSequence().forEach { line ->
-        val cleaned = line.trim().removePrefix("\uFEFF")
-        if (cleaned.isBlank() || cleaned.startsWith("code,", ignoreCase = true)) return@forEach
-        val p = cleaned.split(",")
-        if (p.size >= 7) {
-            val code = p[0].trim()
-            val date = p[1].trim()
-            val o = p[2].trim().toDoubleOrNull()
-            val h = p[3].trim().toDoubleOrNull()
-            val l = p[4].trim().toDoubleOrNull()
-            val c = p[5].trim().toDoubleOrNull()
-            val v = p[6].trim().toLongOrNull()
-            val validDate = date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
-            if (code.matches(Regex("\\d{6}")) && validDate && o != null && h != null && l != null && c != null && v != null &&
-                o > 0 && h > 0 && l > 0 && c > 0 && v >= 0 && h >= maxOf(o, l, c) && l <= minOf(o, h, c)) {
-                byKey["$code-$date"] = HistoricalBar(code, date, o, h, l, c, v)
-            }
+private fun parseHistoricalCsv(raw: String): HistoricalImportResult {
+    val rows = parseBacktestCsv(raw.removePrefix("\uFEFF"))
+    require(rows.isNotEmpty()) { "文件为空" }
+    val header = rows.first().map { it.trim().lowercase(Locale.ROOT).replace("_", "").replace(" ", "") }
+    fun col(vararg names: String): Int = header.indexOfFirst { it in names }
+    val codeCol = col("code", "tscode", "symbol", "股票代码", "证券代码")
+    val dateCol = col("date", "tradedate", "日期", "交易日期")
+    val hasHeader = codeCol >= 0 && dateCol >= 0
+    val indexes = if (hasHeader) intArrayOf(codeCol, dateCol, col("open", "开盘价"), col("high", "最高价"),
+        col("low", "最低价"), col("close", "收盘价"), col("volume", "vol", "成交量"))
+    else intArrayOf(0, 1, 2, 3, 4, 5, 6)
+    val data = if (hasHeader) rows.drop(1) else rows
+    val unique = linkedMapOf<String, HistoricalBar>()
+    var skipped = 0
+    var duplicates = 0
+    data.forEach { row ->
+        if (row.all { it.isBlank() }) return@forEach
+        fun value(index: Int): String = row.getOrNull(index)?.trim().orEmpty()
+        val code = value(indexes[0]).removeSuffix(".SH").removeSuffix(".SZ").removeSuffix(".BJ")
+        val date = normalizeBacktestDate(value(indexes[1]))
+        val open = value(indexes[2]).toDoubleOrNull()
+        val high = value(indexes[3]).toDoubleOrNull()
+        val low = value(indexes[4]).toDoubleOrNull()
+        val close = value(indexes[5]).toDoubleOrNull()
+        val volume = value(indexes[6]).replace(",", "").toLongOrNull()
+        val valid = code.matches(Regex("\\d{6}")) && date != null &&
+            open != null && high != null && low != null && close != null && volume != null &&
+            listOf(open, high, low, close).all { it.isFinite() && it > 0.0 } &&
+            volume >= 0 && high >= maxOf(open, low, close) && low <= minOf(open, high, close)
+        if (!valid) skipped++ else {
+            val bar = HistoricalBar(code, date!!, open!!, high!!, low!!, close!!, volume!!)
+            val key = "\${code}-\${bar.date}"
+            if (unique.containsKey(key)) duplicates++
+            unique[key] = bar
         }
     }
-    return byKey.values.toList()
+    return HistoricalImportResult(unique.values.toList(), skipped, duplicates)
+}
+
+private fun normalizeBacktestDate(raw: String): String? {
+    val value = raw.trim().take(10)
+    val date = runCatching {
+        when {
+            value.matches(Regex("\\d{8}")) -> LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE)
+            value.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) -> LocalDate.parse(value)
+            value.matches(Regex("\\d{4}/\\d{2}/\\d{2}")) -> LocalDate.parse(value, DateTimeFormatter.ofPattern("yyyy/MM/dd"))
+            else -> null
+        }
+    }.getOrNull()
+    return date?.toString()
+}
+
+private fun parseBacktestCsv(text: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    val row = mutableListOf<String>()
+    val field = StringBuilder()
+    var quoted = false
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        when {
+            ch == '"' && quoted && i + 1 < text.length && text[i + 1] == '"' -> { field.append('"'); i++ }
+            ch == '"' -> quoted = !quoted
+            ch == ',' && !quoted -> { row += field.toString(); field.setLength(0) }
+            (ch == '\n' || ch == '\r') && !quoted -> {
+                if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                row += field.toString()
+                field.setLength(0)
+                if (row.any { it.isNotBlank() }) rows += row.toList()
+                row.clear()
+            }
+            else -> field.append(ch)
+        }
+        i++
+    }
+    require(!quoted) { "CSV 存在未闭合的双引号" }
+    if (field.isNotEmpty() || row.isNotEmpty()) {
+        row += field.toString()
+        if (row.any { it.isNotBlank() }) rows += row.toList()
+    }
+    return rows
 }
 
 private fun fmtBt(v: Double): String = String.format(Locale.CHINA, "%.2f", v)
