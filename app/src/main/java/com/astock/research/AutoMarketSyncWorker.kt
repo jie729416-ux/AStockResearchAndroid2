@@ -87,7 +87,8 @@ internal class AutoMarketSyncWorker(
             val lastMasterSync = prefs.getLong("auto_stock_master_sync_success", 0L)
             if (System.currentTimeMillis() - lastMasterSync >= TimeUnit.DAYS.toMillis(7)) {
                 prefs.edit().putString("auto_stock_master_sync_status", "正在自动更新证券主数据").apply()
-                val stocks = TushareHttpClient.fetchStockBasic(token)
+                val stockResult = runCatching { TushareHttpClient.fetchStockBasic(token) }
+                val stocks = stockResult.getOrDefault(emptyList())
                 if (stocks.isNotEmpty()) {
                     val master = JSONArray()
                     stocks.forEach { stock ->
@@ -105,7 +106,8 @@ internal class AutoMarketSyncWorker(
                         .putInt("auto_stock_master_sync_count", stocks.size)
                         .commit()) { "证券主数据保存失败" }
                 } else {
-                    prefs.edit().putString("auto_stock_master_sync_status", "证券主数据接口未返回有效记录，保留上次数据").apply()
+                    val reason = stockResult.exceptionOrNull()?.message ?: "接口未返回有效记录"
+                    prefs.edit().putString("auto_stock_master_sync_status", "证券主数据更新未成功，保留上次数据：${reason.take(120)}").apply()
                 }
                 Thread.sleep(350)
             }
