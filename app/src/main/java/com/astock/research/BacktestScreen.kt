@@ -289,13 +289,16 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val cash = initialCash.toDoubleOrNull() ?: 0.0
                     val fee = commissionBps.toDoubleOrNull() ?: 0.0
                     val slip = slippageBps.toDoubleOrNull() ?: 0.0
-                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
+                    val minFee = minimumCommission.toDoubleOrNull() ?: -1.0
+                    val stamp = stampDutyBps.toDoubleOrNull() ?: -1.0
+                    val transfer = transferFeeBps.toDoubleOrNull() ?: -1.0
+                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0 && minFee.isFinite() && minFee in 0.0..1000.0 && stamp.isFinite() && stamp in 0.0..100.0 && transfer.isFinite() && transfer in 0.0..10.0
                     val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
                     walkForwardResult = if (validInputs && dataGatePassed) calculateWalkForward(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer) else null
                     message = when {
                         hasMixedAdjustment -> "滚动验证已阻止：请先统一该股票历史日线的复权口径。"
                         hasUnknownAdjustment && !confirmUnknownAdjustment -> "滚动验证已阻止：请先确认数据复权口径。"
-                        walkForwardResult == null -> "滚动样本外验证至少需要 60 个测试交易日，并提供足够的前置均线历史；请检查样本长度和参数。"
+                        walkForwardResult == null -> "滚动样本外验证至少需要 60 个测试交易日，并提供足够的前置均线历史；请检查样本长度、交易成本参数和数据口径。"
                         else -> ""
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行三段滚动样本外验证") }
