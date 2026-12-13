@@ -1,0 +1,223 @@
+package com.astock.research
+
+import android.content.SharedPreferences
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+private data class HistoricalBar(
+    val code: String, val date: String, val open: Double, val high: Double,
+    val low: Double, val close: Double, val volume: Long
+)
+private data class BacktestResult(
+    val finalEquity: Double, val returnPct: Double, val annualizedPct: Double,
+    val maxDrawdownPct: Double, val completedTrades: Int, val openShares: Long,
+    val feeTotal: Double, val bars: Int
+)
+
+private fun calculateSmaBacktest(
+    bars: List<HistoricalBar>, shortPeriod: Int, longPeriod: Int,
+    initialCash: Double, commissionBps: Double, slippageBps: Double
+): BacktestResult? {
+    if (bars.size < longPeriod + 2 || shortPeriod < 2 || shortPeriod >= longPeriod || initialCash <= 0) return null
+    val closes = bars.map { it.close }
+    fun sma(end: Int, period: Int): Double = (end - period + 1..end).map { closes[it] }.average()
+    val commission = commissionBps / 10000.0
+    val slippage = slippageBps / 10000.0
+    var cash = initialCash
+    var shares = 0L
+    var completed = 0
+    var fees = 0.0
+    var peak = initialCash
+    var maxDrawdown = 0.0
+
+    for (day in 1 until bars.size) {
+        val signal = day - 1
+        if (signal >= longPeriod && signal - 1 >= longPeriod - 1) {
+            val currentShort = sma(signal, shortPeriod)
+            val currentLong = sma(signal, longPeriod)
+            val previousShort = sma(signal - 1, shortPeriod)
+            val previousLong = sma(signal - 1, longPeriod)
+            val executionOpen = bars[day].open
+            if (shares == 0L && previousShort <= previousLong && currentShort > currentLong) {
+                val executionPrice = executionOpen * (1 + slippage)
+                val lotCost = executionPrice * (1 + commission) * 100
+                val lots = kotlin.math.floor(cash / lotCost).toLong().coerceAtLeast(0)
+                val buyShares = lots * 100
+                if (buyShares > 0) {
+                    val notional = buyShares * executionPrice
+                    val fee = notional * commission
+                    cash -= notional + fee
+                    shares = buyShares
+                    fees += fee
+                }
+            } else if (shares > 0 && previousShort >= previousLong && currentShort < currentLong) {
+                val executionPrice = executionOpen * (1 - slippage)
+                val notional = shares * executionPrice
+                val fee = notional * commission
+                cash += notional - fee
+                fees += fee
+                shares = 0
+                completed++
+            }
+        }
+        val equity = cash + shares * bars[day].close
+        if (equity > peak) peak = equity
+        if (peak > 0) maxDrawdown = maxOf(maxDrawdown, (peak - equity) / peak * 100)
+    }
+    val finalEquity = cash + shares * bars.last().close
+    val returnPct = (finalEquity / initialCash - 1) * 100
+    val annualized = if (bars.size > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (bars.size - 1)) - 1) * 100 else -100.0
+    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, bars.size)
+}
+
+@Composable
+internal fun BacktestScreen(prefs: SharedPreferences) {
+    val context = LocalContext.current
+    var history by remember {
+        mutableStateOf(runCatching {
+            val a = JSONArray(prefs.getString("historical_bars", "[]") ?: "[]")
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                HistoricalBar(o.getString("code"), o.getString("date"), o.getDouble("open"), o.getDouble("high"),
+                    o.getDouble("low"), o.getDouble("close"), o.getLong("volume"))
+            }.sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date })
+        }.getOrDefault(emptyList()))
+    }
+    var message by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var shortPeriod by remember { mutableStateOf("5") }
+    var longPeriod by remember { mutableStateOf("20") }
+    var initialCash by remember { mutableStateOf("100000") }
+    var commissionBps by remember { mutableStateOf("3") }
+    var slippageBps by remember { mutableStateOf("5") }
+    var result by remember { mutableStateOf<BacktestResult?>(null) }
+
+    fun persist(next: List<HistoricalBar>) {
+        history = next
+        val a = JSONArray()
+        next.forEach { b ->
+            a.put(JSONObject().put("code", b.code).put("date", b.date).put("open", b.open)
+                .put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume))
+        }
+        prefs.edit().putString("historical_bars", a.toString()).apply()
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("无法读取文件")
+            val parsed = parseHistoricalCsv(raw)
+            require(parsed.isNotEmpty()) { "没有有效日线数据，请检查 CSV 格式。" }
+            persist((history.filterNot { old -> parsed.any { it.code == old.code && it.date == old.date } } + parsed)
+                .sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date }))
+            message = "成功导入 ${parsed.size} 条日线记录。"
+            result = null
+        }.onFailure { message = "导入失败：${it.message ?: "格式错误"}" }
+    }
+    val templateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) runCatching {
+            val csv = "code,date,open,high,low,close,volume\n600000,2026-12-11,8.40,8.60,8.35,8.52,12345678\n"
+            context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) } ?: error("无法写入模板")
+            message = "日线 CSV 模板已导出。"
+        }.onFailure { message = "模板导出失败：${it.message ?: "未知错误"}" }
+    }
+
+    val selectedBars = history.filter { it.code == code }.sortedBy { it.date }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("历史行情与策略回测", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text("导入日线 CSV · 双均线交叉策略 · 下一交易日开盘执行", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                Button(onClick = { importLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("导入历史日线 CSV") }
+                OutlinedButton(onClick = { templateLauncher.launch("A股历史日线模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出日线 CSV 模板") }
+                OutlinedButton(onClick = { persist(emptyList()); result = null; message = "已清空本地历史日线数据。" }, modifier = Modifier.fillMaxWidth()) { Text("清空历史日线") }
+                if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
+                Text("本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
+                Text("该股票可用日线：${selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    BacktestField("短均线周期", shortPeriod, { shortPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    BacktestField("长均线周期", longPeriod, { longPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                }
+                BacktestField("初始资金（元）", initialCash, { initialCash = it.filter { c -> c.isDigit() || c == '.' } })
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    BacktestField("佣金（基点）", commissionBps, { commissionBps = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f))
+                    BacktestField("滑点（基点）", slippageBps, { slippageBps = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f))
+                }
+                Button(onClick = {
+                    val s = shortPeriod.toIntOrNull() ?: 0
+                    val l = longPeriod.toIntOrNull() ?: 0
+                    val cash = initialCash.toDoubleOrNull() ?: 0.0
+                    val fee = commissionBps.toDoubleOrNull() ?: 0.0
+                    val slip = slippageBps.toDoubleOrNull() ?: 0.0
+                    result = calculateSmaBacktest(selectedBars, s, l, cash, fee, slip)
+                    message = if (result == null) "回测无法运行：请检查数据长度、周期设置及初始资金。" else ""
+                }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
+                result?.let { r ->
+                    Text("回测结果", color = Color.White, fontWeight = FontWeight.Bold)
+                    BacktestMetric("期末资产", r.finalEquity, false)
+                    BacktestMetric("区间收益率", r.returnPct, true, true)
+                    BacktestMetric("年化收益率估算", r.annualizedPct, true, true)
+                    BacktestMetric("最大回撤", r.maxDrawdownPct, true)
+                    BacktestMetric("已完成交易次数", r.completedTrades.toDouble(), false, false, true)
+                    BacktestMetric("累计佣金", r.feeTotal, false)
+                    BacktestMetric("期末持股", r.openShares.toDouble(), false, false, true)
+                    Text("样本日数：${r.bars}；年化按 252 个交易日近似。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                }
+                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点。未计印花税、过户费、分红、复权、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BacktestField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(value, onChange, modifier = modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true)
+}
+
+@Composable
+private fun BacktestMetric(title: String, value: Double, percent: Boolean, colorize: Boolean = false, integer: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, color = Color(0xFF9EADBF), fontSize = 11.sp)
+        Text(if (integer) value.toLong().toString() else if (percent) "${fmtBt(value)}%" else "¥${fmtBt(value)}",
+            color = if (colorize && value < 0) Color(0xFFFF8B80) else Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+private fun parseHistoricalCsv(raw: String): List<HistoricalBar> {
+    val byKey = linkedMapOf<String, HistoricalBar>()
+    raw.lineSequence().forEach { line ->
+        val cleaned = line.trim().removePrefix("\uFEFF")
+        if (cleaned.isBlank() || cleaned.startsWith("code,", ignoreCase = true)) return@forEach
+        val p = cleaned.split(",")
+        if (p.size >= 7) {
+            val code = p[0].trim()
+            val date = p[1].trim()
+            val o = p[2].trim().toDoubleOrNull()
+            val h = p[3].trim().toDoubleOrNull()
+            val l = p[4].trim().toDoubleOrNull()
+            val c = p[5].trim().toDoubleOrNull()
+            val v = p[6].trim().toLongOrNull()
+            val validDate = date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+            if (code.matches(Regex("\\d{6}")) && validDate && o != null && h != null && l != null && c != null && v != null &&
+                o > 0 && h > 0 && l > 0 && c > 0 && v >= 0 && h >= maxOf(o, l, c) && l <= minOf(o, h, c)) {
+                byKey["$code-$date"] = HistoricalBar(code, date, o, h, l, c, v)
+            }
+        }
+    }
+    return byKey.values.toList()
+}
+
+private fun fmtBt(v: Double): String = String.format(Locale.CHINA, "%.2f", v)
