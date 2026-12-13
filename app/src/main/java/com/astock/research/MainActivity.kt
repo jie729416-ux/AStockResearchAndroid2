@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +57,16 @@ private fun ResearchApp() {
     val prefs = remember { context.getSharedPreferences("astock_local", 0) }
     var page by remember { mutableStateOf("总览") }
     var backupMessage by remember { mutableStateOf("") }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
+    val exportTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) runCatching {
+            val csv = "代码,名称,行业\\n600000,浦发银行,银行\\n000001,平安银行,银行\\n"
+            context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                ?: error("无法写入模板文件")
+            backupMessage = "股票导入模板已导出。请按每行一只股票填写。"
+        }.onFailure { backupMessage = "模板导出失败：${it.message ?: "未知错误"}" }
+    }
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             runCatching {
@@ -66,7 +77,7 @@ private fun ResearchApp() {
                         else -> value
                     })
                 }
-                val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 1).put("data", data)
+                val digest = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }\n                val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 2).put("sha256", digest).put("data", data)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray(Charsets.UTF_8)) }
                     ?: error("无法写入所选文件")
                 backupMessage = "备份导出成功。请妥善保存 JSON 文件。"
@@ -80,25 +91,28 @@ private fun ResearchApp() {
                     ?: error("无法读取所选文件")
                 val root = JSONObject(raw)
                 require(root.optString("app") == "AStockResearchAndroid") { "文件不是本应用的备份" }
-                require(root.optInt("formatVersion") == 1) { "不支持的备份格式" }
+                val format = root.optInt("formatVersion")
+                require(format == 1 || format == 2) { "不支持的备份格式" }
                 val data = root.getJSONObject("data")
-                val editor = prefs.edit().clear()
+                if (format == 2) {
+                    val actual = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+                    require(actual.equals(root.optString("sha256"), ignoreCase = true)) { "备份校验失败，文件可能已损坏或被修改" }
+                }
                 val keys = data.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    when (val value = data.get(key)) {
-                        is JSONArray -> editor.putStringSet(key, (0 until value.length()).map { value.getString(it) }.toSet())
-                        is Boolean -> editor.putBoolean(key, value)
-                        is Int -> editor.putInt(key, value)
-                        is Long -> editor.putLong(key, value)
-                        is Double -> editor.putFloat(key, value.toFloat())
-                        JSONObject.NULL -> editor.putString(key, "")
-                        else -> editor.putString(key, value.toString())
+                    require(key.matches(Regex("[A-Za-z0-9_]+"))) { "备份包含无效字段" }
+                    val value = data.get(key)
+                    require(value is String || value is Boolean || value is Int || value is Long ||
+                        value is Double || value is JSONArray || value === JSONObject.NULL) { "备份字段类型不受支持：$key" }
+                    if (value is JSONArray) {
+                        require((0 until value.length()).all { value.opt(it) is String }) { "备份列表格式无效：$key" }
                     }
                 }
-                check(editor.commit()) { "保存备份数据失败" }
-                backupMessage = "恢复成功。请返回或重新打开对应页面查看数据。"
-            }.onFailure { backupMessage = "恢复失败：${it.message ?: "文件格式无效"}" }
+                pendingRestore = raw
+                showRestoreConfirm = true
+                backupMessage = "备份文件检查通过，请确认后覆盖当前资料。"
+            }.onFailure { backupMessage = "备份检查失败：${it.message ?: "文件格式无效"}" }
         }
     }
     var query by remember { mutableStateOf("") }
@@ -235,12 +249,46 @@ private fun ResearchApp() {
                 "备份" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("本地数据备份与恢复", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("备份包含自选股、自定义股票、五维研究评分、研究笔记和本地预警规则等应用本地设置。", color = Muted, fontSize = 12.sp)
-                    Button(onClick = { exportBackup.launch("A股智能投研终端_本地备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出备份文件") }
+                    Button(onClick = { exportBackup.launch("A股智能投研终端_本地备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出备份文件（含完整性校验）") }\n                    OutlinedButton(onClick = { exportTemplate.launch("A股股票批量导入模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出股票导入 CSV 模板") }
                     OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("从备份文件恢复") }
                     if (backupMessage.isNotBlank()) Text(backupMessage, color = Accent, fontSize = 12.sp)
                     Text("注意：恢复会覆盖当前应用保存的本地数据。建议先导出当前数据；请只选择可信的备份文件。", color = Color(0xFFFFB36B), fontSize = 12.sp)
                     Text("风控页面中临时输入的账户资金、价格等计算参数不属于已保存资料，不会随备份恢复。", color = Muted, fontSize = 11.sp)
                 }
+            }
+            if (showRestoreConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showRestoreConfirm = false; pendingRestore = null },
+                    title = { Text("确认恢复备份？") },
+                    text = { Text("文件完整性检查已通过。继续操作将覆盖当前应用保存的本地资料，建议确认你已另行保存当前数据。") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            runCatching {
+                                val root = JSONObject(pendingRestore ?: error("备份内容不存在"))
+                                val data = root.getJSONObject("data")
+                                val editor = prefs.edit().clear()
+                                val keys = data.keys()
+                                while (keys.hasNext()) {
+                                    val key = keys.next()
+                                    when (val value = data.get(key)) {
+                                        is JSONArray -> editor.putStringSet(key, (0 until value.length()).map { value.getString(it) }.toSet())
+                                        is Boolean -> editor.putBoolean(key, value)
+                                        is Int -> editor.putInt(key, value)
+                                        is Long -> editor.putLong(key, value)
+                                        is Double -> editor.putFloat(key, value.toFloat())
+                                        JSONObject.NULL -> editor.putString(key, "")
+                                        else -> editor.putString(key, value.toString())
+                                    }
+                                }
+                                check(editor.commit()) { "保存备份数据失败" }
+                                backupMessage = "恢复成功。建议重新打开页面核对自选股、笔记和评分。"
+                            }.onFailure { backupMessage = "恢复失败：${it.message ?: "未知错误"}" }
+                            showRestoreConfirm = false
+                            pendingRestore = null
+                        }) { Text("确认覆盖并恢复") }
+                    },
+                    dismissButton = { TextButton(onClick = { showRestoreConfirm = false; pendingRestore = null }) { Text("取消") } }
+                )
             }
             if (showImportStocks) {
                 AlertDialog(
