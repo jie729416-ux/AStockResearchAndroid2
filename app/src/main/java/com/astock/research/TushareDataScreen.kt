@@ -488,11 +488,13 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
                 if (tokenInput.isBlank()) message = "请先输入 Token。"
                 else runCatching {
                     securePrefs.edit().putString("token_enc", TushareTokenVault.encrypt(tokenInput)).apply()
+                    AutoMarketSyncScheduler.ensureScheduled(context)
                     tokenConfigured = true; tokenInput = ""; message = "Token 已使用 Android Keystore 加密保存在本机。"
                 }.onFailure { message = "保存失败：${it.message}" }
             }, modifier = Modifier.weight(1f)) { Text("安全保存 Token") }
             OutlinedButton(onClick = {
                 securePrefs.edit().remove("token_enc").apply()
+                AutoMarketSyncScheduler.cancel(context)
                 tokenInput = ""; tokenConfigured = false; message = "已清除本机保存的 Token。"
             }) { Text("清除") }
         }
