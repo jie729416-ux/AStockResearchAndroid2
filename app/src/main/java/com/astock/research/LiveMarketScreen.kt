@@ -28,7 +28,7 @@ private object TencentQuoteClient {
    if(c.responseCode !in 200..299) error("腾讯行情 HTTP "+c.responseCode)
    val body=c.inputStream.use { it.readBytes().toString(Charset.forName("GB18030")) }
    val out=mutableListOf<OnlineQuote>()
-   val re=Regex("""v_(sh|sz|bj)(\\d{6})="([^"]*)";""")
+   val re=Regex("""v_(sh|sz|bj)(\d{6})="([^"]*)";""")
    re.findAll(body).forEach { mt ->
     val f=mt.groupValues[3].split("~")
     if(f.size>=33) { val p=f[3].toDoubleOrNull(); val pct=f[32].toDoubleOrNull(); if(p!=null&&pct!=null) {
