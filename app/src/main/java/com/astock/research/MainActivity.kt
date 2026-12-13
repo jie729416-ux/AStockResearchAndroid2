@@ -185,7 +185,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情")
+    val pages = listOf("总览", "股票库", "选股", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "Tushare接入", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -254,6 +254,7 @@ private fun ResearchApp() {
                 "估值" -> DcfValuationScreen(prefs)
                 "回测" -> BacktestScreen(prefs)
                 "报告导出" -> ResearchReportScreen(prefs)
+                "Tushare接入" -> TushareDataScreen(prefs)
                 "研究" -> ResearchDetail(current, watch.contains(current.code), prefs, {
                     watch = watch + current.code
                     prefs.edit().putStringSet("watch", watch).apply()
