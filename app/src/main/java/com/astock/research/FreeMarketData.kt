@@ -191,7 +191,21 @@ internal object FreeMarketDataScheduler {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         val manager = WorkManager.getInstance(context)
         manager.cancelUniqueWork(ONCE_NAME)
-        manager.enqueueUniqueWork(CONTINUE_NAME, ExistingWorkPolicy.KEEP, request)
+        manager.cancelUniqueWork(CONTINUE_NAME)
+        prefs.edit().putString("free_market_sync_status", "已重新提交全市场任务，等待联网执行").apply()
+        manager.enqueueUniqueWork(CONTINUE_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun retryFullMarket(context: Context) {
+        val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("free_market_full_enabled", true)
+            .putString("free_market_sync_status", "正在重新连接行情源并获取证券列表").apply()
+        val manager = WorkManager.getInstance(context)
+        manager.cancelUniqueWork(ONCE_NAME)
+        manager.cancelUniqueWork(CONTINUE_NAME)
+        val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        manager.enqueueUniqueWork(CONTINUE_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun pauseFullMarket(context: Context) {
@@ -459,8 +473,11 @@ internal fun FreeMarketDataScreen(context: Context, prefs: android.content.Share
         OutlinedButton(onClick = { FreeMarketDataScheduler.requestNow(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
             Text("仅同步自选股")
         }
-        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新下载状态与覆盖率") }
+        OutlinedButton(onClick = { FreeMarketDataScheduler.retryFullMarket(context); refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("重新连接并重试证券列表") }
+        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("仅刷新本地状态与覆盖率") }
         Text("同步状态：$status", color = Color(0xFF55C2A5), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        val lastError = remember(refresh) { prefs.getString("free_market_full_last_error", "").orEmpty() }
+        if (lastError.isNotBlank()) Text("最近错误：$lastError", color = Color(0xFFFFB36B), fontSize = 12.sp)
         Text("证券列表：$universeCount 只 · 当前批次进度：$done / $total", color = Color.White, fontSize = 12.sp)
         Text("本轮成功：$success 只 · 失败待重试：$failed 只 · 写入/更新：$rows 条日线", color = Color.White, fontSize = 12.sp)
         Text("本地覆盖率：$coverage", color = Color(0xFF9EADBF), fontSize = 12.sp)
