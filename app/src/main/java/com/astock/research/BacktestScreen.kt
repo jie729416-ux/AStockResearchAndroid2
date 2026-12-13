@@ -21,7 +21,8 @@ import java.time.format.DateTimeFormatter
 
 private data class HistoricalBar(
     val code: String, val date: String, val open: Double, val high: Double,
-    val low: Double, val close: Double, val volume: Long
+    val low: Double, val close: Double, val volume: Long,
+    val source: String = "", val adjustment: String = ""
 )
 private data class HistoricalImportResult(val bars: List<HistoricalBar>, val skipped: Int, val duplicates: Int)
 private data class BacktestResult(
@@ -106,7 +107,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
                 HistoricalBar(o.getString("code"), o.getString("date"), o.getDouble("open"), o.getDouble("high"),
-                    o.getDouble("low"), o.getDouble("close"), o.getLong("volume"))
+                    o.getDouble("low"), o.getDouble("close"), o.getLong("volume"), o.optString("source"), o.optString("adjustment"))
             }.sortedWith(compareBy<HistoricalBar> { it.code }.thenBy { it.date })
         }.getOrDefault(emptyList()))
     }
@@ -124,7 +125,8 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
         val a = JSONArray()
         next.forEach { b ->
             a.put(JSONObject().put("code", b.code).put("date", b.date).put("open", b.open)
-                .put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume))
+                .put("high", b.high) .put("low", b.low).put("close", b.close).put("volume", b.volume)
+                .put("source", b.source).put("adjustment", b.adjustment))
         }
         prefs.edit().putString("historical_bars", a.toString()).apply()
     }
@@ -152,6 +154,11 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
     // Older local stores may already contain duplicate dates from imports before 3.28.1.
     // Keep the last stored bar per date so duplicate rows cannot overweight SMA signals.
     val selectedBars = selectedBarsRaw.groupBy { it.date }.values.map { it.last() }.sortedBy { it.date }
+    val adjustmentLabels = selectedBars.map { it.adjustment.trim() }.filter { it.isNotBlank() }.distinct()
+    val hasUnknownAdjustment = selectedBars.any { it.adjustment.isBlank() }
+    val hasMixedAdjustment = adjustmentLabels.size > 1
+    val sourceLabels = selectedBars.map { it.source.trim() }.filter { it.isNotBlank() }.distinct()
+    var confirmUnknownAdjustment by remember(code) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -164,6 +171,16 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                 Text("本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
                 Text("该股票有效日线：${selectedBars.size} 条 · 已剔除重复日期 ${selectedBarsRaw.size - selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                Text("数据来源：${if (sourceLabels.isEmpty()) "来源未知" else sourceLabels.joinToString("、")} · 复权口径：${if (adjustmentLabels.isEmpty()) "未知" else adjustmentLabels.joinToString("、")}", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                if (hasMixedAdjustment) Text("禁止回测：该股票同时包含不同复权口径（${adjustmentLabels.joinToString("、")}），请清理并统一数据后再运行。", color = Color(0xFFFF8B80), fontSize = 11.sp)
+                else if (hasUnknownAdjustment) {
+                    Text("数据中存在未登记复权口径。请先核对 CSV 来源与复权方式；勾选确认后才能继续。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = confirmUnknownAdjustment, onCheckedChange = { confirmUnknownAdjustment = it; result = null })
+                        Text("我已核对全部数据使用相同复权口径", color = Color(0xFFB7C4D5), fontSize = 10.sp)
+                    }
+                }
+                if (sourceLabels.size > 1) Text("提示：数据来自多个来源，请确认价格定义、交易日历和复权口径一致。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BacktestField("短均线周期", shortPeriod, { shortPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
                     BacktestField("长均线周期", longPeriod, { longPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
@@ -180,8 +197,14 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val fee = commissionBps.toDoubleOrNull() ?: 0.0
                     val slip = slippageBps.toDoubleOrNull() ?: 0.0
                     val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
-                    result = if (validInputs) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip) else null
-                    message = if (result == null) "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点；滑点0–500基点，并确保样本足够。" else ""
+                    val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
+                    result = if (validInputs && dataGatePassed) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip) else null
+                    message = when {
+                        hasMixedAdjustment -> "回测已阻止：请先统一该股票历史日线的复权口径。"
+                        hasUnknownAdjustment && !confirmUnknownAdjustment -> "回测已阻止：请核对并确认未知复权口径的数据。"
+                        result == null -> "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点；滑点0–500基点，并确保样本足够。"
+                        else -> ""
+                    }
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
                 result?.let { r ->
                     Text("回测结果", color = Color.White, fontWeight = FontWeight.Bold)
@@ -228,6 +251,8 @@ private fun parseHistoricalCsv(raw: String): HistoricalImportResult {
     fun col(vararg names: String): Int = header.indexOfFirst { it in names }
     val codeCol = col("code", "tscode", "symbol", "股票代码", "证券代码")
     val dateCol = col("date", "tradedate", "日期", "交易日期")
+    val sourceCol = col("source", "datasource", "数据来源")
+    val adjustmentCol = col("adjustment", "adj", "复权口径", "复权方式")
     val hasHeader = codeCol >= 0 && dateCol >= 0
     val indexes = if (hasHeader) intArrayOf(codeCol, dateCol, col("open", "开盘价"), col("high", "最高价"),
         col("low", "最低价"), col("close", "收盘价"), col("volume", "vol", "成交量"))
@@ -251,7 +276,9 @@ private fun parseHistoricalCsv(raw: String): HistoricalImportResult {
             listOf(open, high, low, close).all { it.isFinite() && it > 0.0 } &&
             volume >= 0 && high >= maxOf(open, low, close) && low <= minOf(open, high, close)
         if (!valid) skipped++ else {
-            val bar = HistoricalBar(code, date!!, open!!, high!!, low!!, close!!, volume!!)
+            val source = if (sourceCol >= 0) row.getOrNull(sourceCol)?.trim().orEmpty() else ""
+            val adjustment = if (adjustmentCol >= 0) row.getOrNull(adjustmentCol)?.trim().orEmpty() else ""
+            val bar = HistoricalBar(code, date!!, open!!, high!!, low!!, close!!, volume!!, source, adjustment)
             val key = "${code}-${bar.date}"
             if (unique.containsKey(key)) duplicates++
             unique[key] = bar
