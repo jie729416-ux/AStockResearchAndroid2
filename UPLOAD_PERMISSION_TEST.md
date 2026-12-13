@@ -1,1 +1,0 @@
-GitHub write access verified on 2026-12-13. This temporary marker will be removed after validation.
