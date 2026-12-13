@@ -76,8 +76,8 @@ internal fun WatchlistMonitorScreen(prefs:SharedPreferences) {
         item{
             Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF1B293B))){
                 Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-                    Text("自选 \${watch.size} 只 · 有效日线 \${rows.size} 只 · 异动提示 \${alertCount} 条",color=Color.White,fontWeight=FontWeight.Bold)
-                    Text("数据日期：\${rows.maxOfOrNull{it.date}?: "暂无"}",color=Color(0xFFB7C4D5),fontSize=11.sp)
+                    Text("自选 ${watch.size} 只 · 有效日线 ${rows.size} 只 · 异动提示 ${alertCount} 条",color=Color.White,fontWeight=FontWeight.Bold)
+                    Text("数据日期：${rows.maxOfOrNull{it.date}?: "暂无"}",color=Color(0xFFB7C4D5),fontSize=11.sp)
                     Text("提示为规则筛查，不是实时监控或自动推送；缺少日线的自选股不会被视为无异动。",color=Color(0xFFFFB36B),fontSize=10.sp)
                 }
             }
@@ -88,13 +88,13 @@ internal fun WatchlistMonitorScreen(prefs:SharedPreferences) {
         }
         if(watch.isEmpty())item{Text("自选列表为空。请先在股票研究页添加自选股。",color=Color(0xFFFFB36B),fontSize=12.sp)}
         else if(rows.isEmpty())item{Text("当前自选股没有可比较的历史日线。请先导入至少两条不同交易日的日线。",color=Color(0xFFFFB36B),fontSize=12.sp)}
-        item{Text("异动优先 · \${filtered.count{it.alerts.isNotEmpty()}} 只",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)}
+        item{Text("异动优先 · ${filtered.count{it.alerts.isNotEmpty()}} 只",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)}
         items(filtered){stock->
             Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF1B293B))){
                 Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text("\${stock.name} (\${stock.code})  \${String.format(locale,"%+.2f",stock.change)}%",color=Color.White,fontWeight=FontWeight.Bold)
-                    Text("日期 \${stock.date} · 行业 \${stock.industry}",color=Color(0xFF9EADBF),fontSize=10.sp)
-                    Text("5日涨跌 \${stock.fiveDay?.let{String.format(locale,"%+.2f%%",it)}?:"样本不足"} · 量比 \${if(stock.volumeRatio>0)String.format(locale,"%.2f倍",stock.volumeRatio) else "暂无"} · MA20 \${when(stock.aboveMa20){true->"站上";false->"未站上";null->"样本不足"}}",color=Color(0xFFB7C4D5),fontSize=11.sp)
+                    Text("${stock.name} (${stock.code})  ${String.format(locale,"%+.2f",stock.change)}%",color=Color.White,fontWeight=FontWeight.Bold)
+                    Text("日期 ${stock.date} · 行业 ${stock.industry}",color=Color(0xFF9EADBF),fontSize=10.sp)
+                    Text("5日涨跌 ${stock.fiveDay?.let{String.format(locale,"%+.2f%%",it)}?:"样本不足"} · 量比 ${if(stock.volumeRatio>0)String.format(locale,"%.2f倍",stock.volumeRatio) else "暂无"} · MA20 ${when(stock.aboveMa20){true->"站上";false->"未站上";null->"样本不足"}}",color=Color(0xFFB7C4D5),fontSize=11.sp)
                     if(stock.alerts.isEmpty())Text("暂无触发规则",color=Color(0xFF9EADBF),fontSize=10.sp)
                     else stock.alerts.forEach{Text("• $it",color=Color(0xFFFFB36B),fontSize=10.sp)}
                 }
