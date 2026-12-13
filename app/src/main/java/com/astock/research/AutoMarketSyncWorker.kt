@@ -14,7 +14,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -52,6 +51,14 @@ internal object AutoMarketSyncScheduler {
         }
         prefs.edit().putString("auto_market_sync_schedule", "已启用：每日自动更新（联网且系统允许时）").apply()
     }
+
+    fun cancel(context: Context) {
+        val manager = WorkManager.getInstance(context)
+        manager.cancelUniqueWork(ONCE_NAME)
+        manager.cancelUniqueWork(PERIODIC_NAME)
+        context.getSharedPreferences("astock_local", Context.MODE_PRIVATE).edit()
+            .putString("auto_market_sync_schedule", "自动更新已关闭：未配置 Token").apply()
+    }
 }
 
 internal class AutoMarketSyncWorker(
@@ -85,7 +92,6 @@ internal class AutoMarketSyncWorker(
             val mergedRows = linkedMapOf<String, TushareDailyBar>()
             var requestCount = 0
             var latestTradeDate = ""
-            var earliestTradeDate = ""
             var daysChecked = 0
             while (daysChecked < 7) {
                 val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
@@ -98,7 +104,6 @@ internal class AutoMarketSyncWorker(
                     }
                     if (rows.isNotEmpty()) {
                         latestTradeDate = maxOf(latestTradeDate, tradeDate)
-                        earliestTradeDate = if (earliestTradeDate.isBlank()) tradeDate else minOf(earliestTradeDate, tradeDate)
                     }
                     Thread.sleep(350)
                 }
