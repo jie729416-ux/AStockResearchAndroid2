@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ private data class ImportedQuote(
 
 @Composable
 internal fun QuoteImportScreen(prefs: SharedPreferences) {
+    val context = LocalContext.current
     var quotes by remember {
         mutableStateOf(runCatching {
             val a = JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]")
@@ -51,7 +53,7 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                val raw = LocalQuoteImport.readText(uri, prefs)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("无法读取所选文件")
                 val parsed = LocalQuoteImport.parse(raw)
                 require(parsed.isNotEmpty()) { "没有找到有效行情记录，请检查 CSV 格式。" }
                 persist(parsed)
@@ -62,7 +64,7 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
     val templateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching {
             val template = "code,name,lastPrice,changePercent,asOf,source\\n600000,浦发银行,8.52,0.65,2026-12-13 15:00,来源名称\\n"
-            LocalQuoteImport.writeText(uri, template)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(template.toByteArray(Charsets.UTF_8)) } ?: error("无法写入模板文件")
             message = "CSV 模板已导出。请替换示例数据后再导入。"
         }.onFailure { message = "模板导出失败：${it.message ?: "未知错误"}" }
     }
@@ -104,15 +106,6 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
 }
 
 private object LocalQuoteImport {
-    fun readText(uri: android.net.Uri, prefs: SharedPreferences): String {
-        // The resolver is supplied by the URI's owning activity through a short-lived application context lookup.
-        throw IllegalStateException("文件读取入口尚未初始化")
-    }
-
-    fun writeText(uri: android.net.Uri, value: String) {
-        throw IllegalStateException("文件写入入口尚未初始化")
-    }
-
     fun parse(raw: String): List<ImportedQuote> {
         val result = linkedMapOf<String, ImportedQuote>()
         raw.lineSequence().drop(1).forEach { line ->
