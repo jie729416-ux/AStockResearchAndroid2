@@ -21,6 +21,7 @@ Kotlin + Jetpack Compose 原生 Android MVP。以离线研究和本地记录为�
 - Tushare Pro 日线接入：用户自行提供 Token，本机 Android Keystore 加密保存，通过官方 HTTPS API 拉取未复权日线
 - Tushare Pro 进阶接口：同步全量在市 A 股股票基础信息、按单只股票拉取财务指标并保存到财务工作台
 - 上市公司公告中心：通过单独开通权限的 `anns_d` 接口按日期/股票获取公告标题与 PDF 原文链接
+- 盘中实时日线：可选调用 Tushare `rt_k` 更新当日最新价、最高/最低价和成交量，需单独开通 A 股日线 RT 权限
 - 示例股票检索与自选管理
 - 本地保存自选股、研究笔记和预警规则
 - 五维手动研究评分
@@ -57,3 +58,4 @@ Build workflow updated to use current Android SDK command-line tools.
 - 官方文档：https://tushare.pro/document/2?doc_id=27 、https://tushare.pro/document/1?doc_id=405 、https://tushare.pro/document/1?doc_id=40
 - 3.0.0：新增本地历史行情数据质量检查；异常涨跌和日期间隔仅提示复核，不自动判定错误。
 - 3.1.0：新增按自选股列表批量导入 Tushare 日线；按接口频率限制串行请求，失败股票单独列出。
+- 3.2.0：新增用户主动触发的 Tushare `rt_k` 盘中实时日线；官方权限表列示 200 元/月，未开通不会自动订购；不含分钟级实时数据。
