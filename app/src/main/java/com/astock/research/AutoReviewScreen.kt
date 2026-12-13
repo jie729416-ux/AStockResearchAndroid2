@@ -48,7 +48,7 @@ private fun reviewData(prefs:SharedPreferences, historicalBarsJson:String):List<
  val prevDate=rows.filter{it.date<(latestDate?:"")}.maxOfOrNull{it.date}
  val previous=rows.filter{it.date==prevDate}.associateBy{it.sector}
  LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
-  item{Text("自动复盘 · 主线发现",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp);Text("按本地日线和股票行业分类，自动汇总板块广度、收益与量能",color=Color(0xFF9EADBF),fontSize=11.sp);Button(onClick={refresh++},modifier=Modifier.fillMaxWidth()){Text("重新生成复盘")}}
+  item{Text("自动复盘 · 主线发现",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp);Text("按本地日线和股票行业分类，自动汇总板块广度、收益与量能",color=Color(0xFF9EADBF),fontSize=11.sp);Button(onClick={AutoDailyReviewScheduler.requestNow(context);refresh++},modifier=Modifier.fillMaxWidth()){Text("立即生成后台复盘")}}
   item{
    if(latest.isEmpty())Text("暂无可用复盘数据。请先导入多只股票至少21个交易日的有效日线，并维护股票行业分类。",color=Color(0xFFFFB36B),fontSize=12.sp)
    else{
