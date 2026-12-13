@@ -100,7 +100,7 @@ private object TushareHttpClient {
             val response = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(response)
             val apiCode = root.optInt("code", -1)
-            if (apiCode != 0) throw IllegalStateException("Tushare 返回错误 $apiCode：${root.optString("msg")}")
+            if (apiCode != 0) { val apiMessage = root.optString("msg"); throw IllegalStateException("Tushare 返回错误 $apiCode：$apiMessage") }
             val data = root.optJSONObject("data") ?: return emptyList()
             val fields = data.optJSONArray("fields") ?: return emptyList()
             val items = data.optJSONArray("items") ?: return emptyList()
@@ -230,7 +230,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         val map = linkedMapOf<String, JSONObject>()
         for (i in 0 until oldBars.length()) {
             val o = oldBars.getJSONObject(i)
-            map["${o.optString("code")}-${o.optString("date")}"] = o
+            map[o.optString("code") + "-" + o.optString("date")] = o
         }
         bars.forEach { b ->
             map["$stockCode-${b.date}"] = JSONObject().put("code", stockCode).put("date", b.date)
