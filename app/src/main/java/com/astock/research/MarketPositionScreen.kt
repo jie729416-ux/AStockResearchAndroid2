@@ -34,7 +34,7 @@ private fun calculateMarketState(prefs:SharedPreferences):MState?=runCatching{
  val n=latest.size;val advPct=adv.toDouble()/n;val abovePct=above.toDouble()/n
  val vr=if(volCount>0)volSum/volCount else 1.0
  val score=(advPct*45+abovePct*45+((vr.coerceIn(0.5,1.8)-0.5)/1.3)*10).toInt().coerceIn(0,100)
- val reasons=listOf("上涨家数 \${(advPct*100).toInt()}%，下跌家数 \${(dec.toDouble()/n*100).toInt()}%","站上20日均线 \${(abovePct*100).toInt()}%","样本成交量/前20日均量 \${"%.2f".format(vr)} 倍")+(if(n<50)listOf("有效股票样本仅 $n 只，市场代表性不足")else emptyList())
+ val reasons=listOf("上涨家数 ${(advPct*100).toInt()}%，下跌家数 ${(dec.toDouble()/n*100).toInt()}%","站上20日均线 ${(abovePct*100).toInt()}%","样本成交量/前20日均量 ${"%.2f".format(vr)} 倍")+(if(n<50)listOf("有效股票样本仅 $n 只，市场代表性不足")else emptyList())
  val label=when{score>=78->"积极";score>=62->"偏强";score>=45->"中性";score>=30->"偏弱";else->"防守"}
  val pos=when{score>=78->80;score>=62->60;score>=45->40;score>=30->20;else->0}
  MState(date,n,adv,dec,above,vr,score,label,pos,reasons)
@@ -57,9 +57,9 @@ internal fun MarketPositionScreen(prefs:SharedPreferences){
     Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF1B293B))){
      Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
       Text("建议仓位区间",color=Color(0xFF9EADBF),fontSize=12.sp)
-      Text(if(state.suggested==0)"空仓观察" else "\${state.suggested}% 参考上限",color=c,fontSize=30.sp,fontWeight=FontWeight.Bold)
-      Text("市场状态：\${state.label} · 综合分 \${state.score}/100",color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text("样本日期：\${state.date} · \${state.stocks} 只股票",color=Color(0xFF9EADBF),fontSize=10.sp)
+      Text(if(state.suggested==0)"空仓观察" else "${state.suggested}% 参考上限",color=c,fontSize=30.sp,fontWeight=FontWeight.Bold)
+      Text("市场状态：${state.label} · 综合分 ${state.score}/100",color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text("样本日期：${state.date} · ${state.stocks} 只股票",color=Color(0xFF9EADBF),fontSize=10.sp)
      }
     }
     Text("量能与情绪观察",color=Color.White,fontWeight=FontWeight.Bold)
