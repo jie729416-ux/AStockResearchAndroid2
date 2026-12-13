@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit
 
 private data class QualityBar(
     val code: String, val date: String, val open: Double, val high: Double,
-    val low: Double, val close: Double, val volume: Double
+    val low: Double, val close: Double, val volume: Double, val source: String
 )
 private data class QualityIssue(val code: String, val date: String, val level: String, val detail: String)
 private data class Snapshot(
@@ -46,6 +46,7 @@ private fun parseSnapshotTime(value: String): Long? {
 internal fun DataQualityScreen(prefs: SharedPreferences) {
     var refreshKey by remember { mutableIntStateOf(0) }
     val raw = prefs.getString("historical_bars", "[]") ?: "[]"
+    val manifestRaw = prefs.getString("daily_data_manifest", "{}") ?: "{}"
     val snapshotRaw = prefs.getString("manual_quotes", "[]") ?: "[]"
     val bars = remember(raw, refreshKey) {
         runCatching {
@@ -57,6 +58,9 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                     o.optDouble("close", Double.NaN), o.optDouble("volume", Double.NaN))
             }
         }.getOrDefault(emptyList())
+    }
+    val manifest = remember(manifestRaw, refreshKey) {
+        runCatching { JSONObject(manifestRaw) }.getOrDefault(JSONObject())
     }
     val snapshots = remember(snapshotRaw, refreshKey) {
         runCatching {
@@ -137,10 +141,27 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("行情数据质量检查", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Text("同时检查本地历史日线与手动导入行情快照；只做规则校验，不代表数据源已被独立认证。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                val coveredCodes = bars.map { it.code }.distinct().size
+                val latestBarDate = bars.maxOfOrNull { it.date } ?: "暂无"
+                val unknownSourceRows = bars.count { it.source.isBlank() }
+                val unadjustedRows = bars.count { it.source.equals("Tushare Pro", ignoreCase = true) }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     QualityMetric("历史日线", bars.size.toString(), Modifier.weight(1f))
-                    QualityMetric("行情快照", snapshots.size.toString(), Modifier.weight(1f))
+                    QualityMetric("覆盖股票", coveredCodes.toString(), Modifier.weight(1f))
                     QualityMetric("错误", errors.toString(), Modifier.weight(1f), errors > 0)
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("历史行情来源与覆盖", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("最新交易日：$latestBarDate · 来源不明记录：$unknownSourceRows", color = Color(0xFFCFD8E3), fontSize = 11.sp)
+                        Text("已登记 Tushare 股票：${manifest.length()} 只 · 未复权记录：$unadjustedRows", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        Text("说明：Tushare daily 接口返回未复权日线；CSV 导入记录若没有来源元数据，会显示为来源不明。不同来源或复权口径的数据不宜直接拼接回测。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    QualityMetric("行情快照", snapshots.size.toString(), Modifier.weight(1f))
+                    QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
+                    QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
