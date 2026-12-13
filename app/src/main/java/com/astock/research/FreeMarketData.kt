@@ -113,8 +113,8 @@ internal object FreeEastMoneyClient {
         val connection = (URL("https://push2his.eastmoney.com/api/qt/stock/kline/get?$query")
             .openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 15000
-            readTimeout = 25000
+            connectTimeout = 8000
+            readTimeout = 12000
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             setRequestProperty("Referer", "https://quote.eastmoney.com/")
             setRequestProperty("Accept", "application/json,text/plain,*/*")
@@ -218,6 +218,12 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
             prefs.getString("free_market_sync_status", "").orEmpty().contains("全市场本轮完成")) {
             return Result.success()
         }
+        if (completedAt > 0L && now - completedAt >= TimeUnit.HOURS.toMillis(20) &&
+            prefs.getInt("free_market_full_index", 0) == 0) {
+            prefs.edit().putInt("free_market_full_success_count", 0).putInt("free_market_full_rows", 0)
+                .putString("free_market_full_latest_date", "").putString("free_market_full_failed_codes", "[]")
+                .putInt("free_market_full_retry_round", 0).putBoolean("free_market_full_retry_mode", false).commit()
+        }
         try {
             var codesJson = prefs.getString("free_market_full_codes", null)
             if (codesJson.isNullOrBlank()) {
@@ -239,7 +245,9 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                 prefs.edit().putString("free_market_full_codes", codesJson).putInt("free_market_full_index", 0)
                     .putInt("free_market_full_total", JSONArray(codesJson).length())
                     .putInt("free_market_full_done", 0).putString("free_market_full_failed_codes", "[]")
-                    .putInt("free_market_full_retry_round", 0).putBoolean("free_market_full_retry_mode", false).commit()
+                    .putInt("free_market_full_retry_round", 0).putBoolean("free_market_full_retry_mode", false)
+                    .putInt("free_market_full_success_count", 0).putInt("free_market_full_rows", 0)
+                    .putString("free_market_full_latest_date", "").commit()
             }
             val codes = JSONArray(codesJson)
             val index = prefs.getInt("free_market_full_index", 0).coerceIn(0, codes.length())
