@@ -144,7 +144,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
     }
     val templateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching {
-            val csv = "code,date,open,high,low,close,volume\n600000,2026-12-11,8.40,8.60,8.35,8.52,12345678\n"
+            val csv = "code,date,open,high,low,close,volume,source,adjustment\n600000,2026-12-11,8.40,8.60,8.35,8.52,12345678,示例来源,未复权\n"
             context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) } ?: error("无法写入模板")
             message = "日线 CSV 模板已导出。"
         }.onFailure { message = "模板导出失败：${it.message ?: "未知错误"}" }
