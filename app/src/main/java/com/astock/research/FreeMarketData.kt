@@ -189,7 +189,9 @@ internal object FreeMarketDataScheduler {
             .putString("free_market_sync_status", "正在准备全市场证券列表").apply()
         val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.REPLACE, request)
+        val manager = WorkManager.getInstance(context)
+        manager.cancelUniqueWork(ONCE_NAME)
+        manager.enqueueUniqueWork(CONTINUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
     fun pauseFullMarket(context: Context) {
