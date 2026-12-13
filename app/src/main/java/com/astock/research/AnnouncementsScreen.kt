@@ -38,6 +38,9 @@ internal fun AnnouncementsScreen(prefs: SharedPreferences) {
     var message by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var autoSync by remember { mutableStateOf(prefs.getBoolean("announcements_auto_sync", false)) }
+    var syncStatus by remember { mutableStateOf(prefs.getString("announcements_sync_status", "尚无后台同步记录") ?: "尚无后台同步记录") }
+    var syncMessage by remember { mutableStateOf("") }
     var announcements by remember {
         mutableStateOf(runCatching {
             val a = JSONArray(prefs.getString("tushare_announcements", "[]") ?: "[]")
@@ -79,6 +82,34 @@ internal fun AnnouncementsScreen(prefs: SharedPreferences) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("上市公司公告中心", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Text("Tushare Pro anns_d · 需单独开通“公告数据”权限", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("后台自动同步", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text(if (autoSync) "每 2 小时计划执行，需网络连接" else "当前关闭", color = Color(0xFF9EADBF), fontSize = 10.sp)
+            }
+            Switch(checked = autoSync, onCheckedChange = { enabled ->
+                autoSync = enabled
+                AnnouncementSyncScheduler.setAutomatic(context, enabled)
+                syncMessage = if (enabled) "已安排后台同步。" else "已关闭自动同步。"
+            })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedButton(onClick = {
+                syncStatus = "已提交后台同步任务"
+                syncMessage = "任务已加入队列；连接网络后由系统调度。"
+                AnnouncementSyncScheduler.runOnce(context)
+            }, modifier = Modifier.weight(1f)) { Text("立即后台同步") }
+            OutlinedButton(onClick = {
+                syncStatus = prefs.getString("announcements_sync_status", "尚无后台同步记录") ?: "尚无后台同步记录"
+                val stamp = prefs.getLong("announcements_sync_success", 0L)
+                val time = if (stamp > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(stamp)) else "暂无"
+                syncMessage = "最近成功：$time；最近一次获取 " + prefs.getInt("announcements_sync_count", 0) + " 条。"
+            }, modifier = Modifier.weight(1f)) { Text("刷新同步状态") }
+        }
+        Text("后台状态：$syncStatus", color = Color(0xFF9EADBF), fontSize = 10.sp)
+        if (syncMessage.isNotBlank()) Text(syncMessage, color = Color(0xFF55C2A5), fontSize = 10.sp)
+        val lastError = prefs.getString("announcements_sync_error", "").orEmpty()
+        if (lastError.isNotBlank()) Text("最近错误：$lastError", color = Color(0xFFFFB36B), fontSize = 10.sp)
         OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, modifier = Modifier.fillMaxWidth(),
             label = { Text("股票代码（留空查询全市场）") }, singleLine = true)
         OutlinedTextField(keyword, { keyword = it.take(80) }, modifier = Modifier.fillMaxWidth(),
