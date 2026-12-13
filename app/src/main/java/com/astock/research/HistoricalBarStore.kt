@@ -98,6 +98,24 @@ internal class HistoricalBarStore private constructor(context: Context) :
     }
 
     @Synchronized
+    fun coverageSummary(prefs: SharedPreferences): String {
+        migrateLegacyIfNeeded(prefs)
+        var securities = 0
+        var rows = 0
+        var latest = ""
+        readableDatabase.rawQuery(
+            "SELECT COUNT(DISTINCT code), COUNT(*), MAX(trade_date) FROM $TABLE", null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                securities = cursor.getInt(0)
+                rows = cursor.getInt(1)
+                latest = cursor.getString(2).orEmpty()
+            }
+        }
+        return "$securities 只股票 · $rows 条日线 · 最新 $latest"
+    }
+
+    @Synchronized
     fun replaceAllJson(raw: String, prefs: SharedPreferences) {
         val rows = JSONArray(raw)
         val db = writableDatabase
