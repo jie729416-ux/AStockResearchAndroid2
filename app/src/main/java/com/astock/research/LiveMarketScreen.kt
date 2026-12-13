@@ -49,9 +49,10 @@ internal fun LiveMarketScreen(stocks:List<Stock>,watchCodes:Set<String>,onSelect
  var error by remember { mutableStateOf("") }
  var loading by remember { mutableStateOf(false) }
  var refreshed by remember { mutableStateOf("") }
+ var manualRefresh by remember { mutableIntStateOf(0) }
  val chosen=remember(stocks,watchCodes) { val w=stocks.filter { it.code in watchCodes }; if(w.isEmpty()) stocks.take(30) else w }
  val visible=chosen.filter { search.isBlank()||it.code.contains(search)||it.name.contains(search,true) }
- LaunchedEffect(search,chosen.map { it.code }) {
+ LaunchedEffect(search,chosen.map { it.code },manualRefresh) {
   while(isActive) {
    loading=true; error=""
    try { val result=withContext(Dispatchers.IO) { TencentQuoteClient.fetch(visible.take(60).map { it.code }) }; quotes=result; refreshed=SimpleDateFormat("HH:mm:ss",Locale.CHINA).format(Date()) }
@@ -63,7 +64,10 @@ internal fun LiveMarketScreen(stocks:List<Stock>,watchCodes:Set<String>,onSelect
  val byCode=remember(quotes) { quotes.associateBy { it.code } }
  Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
   Text("联网看盘",color=Color.White,fontSize=20.sp)
-  Text("腾讯公开行情 · 前台每15秒自动刷新",color=Color.LightGray,fontSize=11.sp)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+   Text("腾讯公开行情 · 前台每15秒自动刷新",color=Color.LightGray,fontSize=11.sp)
+   TextButton(onClick={manualRefresh++}) { Text("立即刷新",color=Color(0xFF55C2A5)) }
+  }
   OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth(),label={Text("搜索股票代码或名称")},singleLine=true)
   Text(if(watchCodes.isEmpty()) "默认显示股票库前30只" else "自选股优先，共"+chosen.size+"只",color=Color.LightGray,fontSize=11.sp)
   Text(if(refreshed.isNotBlank()) "最近成功刷新 "+refreshed+" · 报价 "+quotes.size+"只" else if(loading) "正在连接行情源…" else "尚无报价",color=Color.LightGray,fontSize=11.sp)
