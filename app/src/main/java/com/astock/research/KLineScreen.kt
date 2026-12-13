@@ -21,6 +21,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
 import kotlin.math.max
 import kotlin.math.min
 
@@ -42,10 +45,13 @@ private fun aggregateBars(input:List<KBar>,period:String):List<KPoint> {
     if(period=="日K") return sorted.map{KPoint(it.date,it.open,it.high,it.low,it.close,it.volume)}
     val groups=sorted.groupBy { b ->
         if(period=="周K") {
-            val d=b.date.replace("-","")
-            val y=d.take(4); val day=d.drop(4).toIntOrNull()?:1
-            "$y-W"+((day-1)/7+1).toString().padStart(2,'0')
-        } else b.date.take(7)
+            val normalized=b.date.replace("-","")
+            val date=runCatching { LocalDate.parse(normalized, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
+            if(date==null) "INVALID-$normalized" else {
+                val week=WeekFields.ISO
+                "${date.get(week.weekBasedYear())}-W${date.get(week.weekOfWeekBasedYear()).toString().padStart(2,'0')}"
+            }
+        } else b.date.take(6)
     }
     return groups.values.map { rows -> KPoint(rows.last().date,rows.first().open,rows.maxOf{it.high},rows.minOf{it.low},rows.last().close,rows.sumOf{it.volume}) }
 }
