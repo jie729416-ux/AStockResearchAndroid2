@@ -166,7 +166,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
     val context = LocalContext.current
     var history by remember {
         mutableStateOf(runCatching {
-            val a = JSONArray(prefs.getString("historical_bars", "[]") ?: "[]")
+            val a = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
                 HistoricalBar(o.getString("code"), o.getString("date"), o.getDouble("open"), o.getDouble("high"),
@@ -195,7 +195,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                 .put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
                 .put("source", b.source).put("adjustment", b.adjustment))
         }
-        prefs.edit().putString("historical_bars", a.toString()).apply()
+        HistoricalBarStore.from(context).replaceAllJson(a.toString(), prefs)
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
