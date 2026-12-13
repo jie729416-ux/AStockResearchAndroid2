@@ -133,7 +133,7 @@ internal fun ConceptBoardScreen(prefs: SharedPreferences) {
                     Text("成员 ${stat.members} 只 · 有行情样本 ${stat.samples} 只 · 上涨 ${stat.advancers} 只 · 站上 MA20 ${stat.aboveMa20} 只", color = Color.White, fontSize = 11.sp)
                     Text("样本平均涨跌：${if (stat.samples > 0) "%+.2f".format(stat.averageReturn) else "暂无"}% · 平均量能：${if (stat.volumeRatio > 0) "%.2f".format(stat.volumeRatio) + "倍" else "暂无"}", color = Color(0xFFB7C4D5), fontSize = 11.sp)
                     Text("行情日期范围：${stat.dateRange}", color = Color(0xFF9EADBF), fontSize = 9.sp)
-                    if (stat.leaders.isNotEmpty()) Text("样本领涨：${stat.leaders.joinToString("、") { "${it.first} ( %+.2f".format(it.second) + "%)" }}", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                    if (stat.leaders.isNotEmpty()) Text("样本领涨：" + stat.leaders.joinToString("、") { "${it.first} (${ "%+.2f".format(it.second) }%)" }, color = Color(0xFF9EADBF), fontSize = 10.sp)
                 }
             }
         }
