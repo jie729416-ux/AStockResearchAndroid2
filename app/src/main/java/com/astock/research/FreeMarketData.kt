@@ -45,11 +45,58 @@ internal data class FreeDailyBar(
 
 /** Public Eastmoney history endpoint; it is not a guaranteed official open API. */
 internal object FreeEastMoneyClient {
+    fun fetchAllAShares(): List<Pair<String, String>> {
+        val fs = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048"
+        val output = linkedMapOf<String, String>()
+        var page = 1
+        var expected = Int.MAX_VALUE
+        while (output.size < expected && page <= 200) {
+            val params = linkedMapOf(
+                "pn" to page.toString(), "pz" to "100", "po" to "1", "np" to "1",
+                "fltt" to "2", "invt" to "2", "fid" to "f12", "fs" to fs,
+                "fields" to "f12,f13,f14", "_" to System.currentTimeMillis().toString()
+            )
+            val query = params.entries.joinToString("&") {
+                URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
+            }
+            val connection = (URL("https://push2.eastmoney.com/api/qt/clist/get?$query")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 12000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                setRequestProperty("Referer", "https://quote.eastmoney.com/")
+                setRequestProperty("Accept", "application/json,text/plain,*/*")
+            }
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) throw IllegalStateException("证券列表 HTTP $status")
+                val root = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                val data = root.optJSONObject("data") ?: throw IllegalStateException("证券列表未返回 data")
+                expected = data.optInt("total", 0)
+                val diff = data.optJSONArray("diff") ?: JSONArray()
+                for (i in 0 until diff.length()) {
+                    val row = diff.optJSONObject(i) ?: continue
+                    val code = row.optString("f12")
+                    val name = row.optString("f14")
+                    if (code.matches(Regex("\\d{6}")) && name.isNotBlank()) output[code] = name
+                }
+                if (diff.length() == 0 || output.size >= expected) break
+            } finally {
+                connection.disconnect()
+            }
+            page++
+            if (page <= 200) Thread.sleep(350)
+        }
+        if (output.isEmpty()) throw IllegalStateException("免费证券列表为空，可能被限流或接口变更")
+        return output.entries.map { it.key to it.value }.sortedBy { it.first }
+    }
+
     fun fetchDaily(code: String, begin: String, end: String): List<FreeDailyBar> {
         require(code.matches(Regex("\\d{6}"))) { "股票代码必须为六位数字" }
         val market = when {
             code.startsWith("6") || code.startsWith("9") -> "1"
-            code.startsWith("0") || code.startsWith("2") || code.startsWith("3") -> "0"
+            code.startsWith("0") || code.startsWith("2") || code.startsWith("3") || code.startsWith("4") || code.startsWith("8") -> "0"
             else -> throw IllegalArgumentException("免费行情接口暂不支持该交易所代码")
         }
         val params = linkedMapOf(
@@ -106,34 +153,197 @@ internal object FreeEastMoneyClient {
 internal object FreeMarketDataScheduler {
     private const val PERIODIC_NAME = "astock_free_daily_market_sync"
     private const val ONCE_NAME = "astock_free_daily_market_sync_once"
+    internal const val CONTINUE_NAME = "astock_free_full_market_continue"
 
     fun ensureScheduled(context: Context) {
         val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         val manager = WorkManager.getInstance(context)
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val periodic = PeriodicWorkRequestBuilder<FreeMarketDataWorker>(
-            24, TimeUnit.HOURS, 2, TimeUnit.HOURS
-        ).setConstraints(constraints).build()
+        val periodic = PeriodicWorkRequestBuilder<FreeMarketDataWorker>(24, TimeUnit.HOURS, 2, TimeUnit.HOURS)
+            .setConstraints(constraints).build()
         manager.enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, periodic)
         val last = maxOf(prefs.getLong("free_market_sync_success", 0L), prefs.getLong("free_market_sync_attempt", 0L))
         if (System.currentTimeMillis() - last >= TimeUnit.HOURS.toMillis(20)) {
             val once = OneTimeWorkRequestBuilder<FreeMarketDataWorker>().setConstraints(constraints).build()
             manager.enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.KEEP, once)
         }
-        prefs.edit().putString("free_market_sync_schedule", "已启用：每日联网自动更新自选股日线").apply()
+        prefs.edit().putString("free_market_sync_schedule", "已启用：每日联网自动更新").apply()
     }
 
     fun requestNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun startFullMarket(context: Context) {
+        val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("free_market_full_enabled", true)
+            .putString("free_market_sync_status", "正在准备全市场证券列表").apply()
+        val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun pauseFullMarket(context: Context) {
+        context.getSharedPreferences("astock_local", Context.MODE_PRIVATE).edit()
+            .putBoolean("free_market_full_enabled", false)
+            .putString("free_market_sync_status", "全市场下载已暂停；进度已保留").apply()
+        WorkManager.getInstance(context).cancelUniqueWork(CONTINUE_NAME)
+    }
+
+    fun enqueueContinuation(context: Context) {
+        val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(CONTINUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 }
 
 internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
+    companion object { private val WORK_LOCK = Any(); private const val BATCH_SIZE = 10 }
+
+    override fun doWork(): Result = synchronized(WORK_LOCK) {
         val prefs = applicationContext.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
+        val fullMode = prefs.getBoolean("free_market_full_enabled", false)
+        if (fullMode) runFullMarket(prefs) else runWatchlist(prefs)
+    }
+
+    private fun runFullMarket(prefs: android.content.SharedPreferences): Result {
+        if (!prefs.getBoolean("free_market_full_enabled", false)) return Result.success()
+        val now = System.currentTimeMillis()
+        val completedAt = prefs.getLong("free_market_full_cycle_complete", 0L)
+        if (inputData.getBoolean("periodic", false).not() &&
+            prefs.getInt("free_market_full_index", 0) == 0 &&
+            completedAt > 0L && now - completedAt < TimeUnit.HOURS.toMillis(20) &&
+            prefs.getString("free_market_sync_status", "").orEmpty().contains("全市场本轮完成")) {
+            return Result.success()
+        }
+        try {
+            var codesJson = prefs.getString("free_market_full_codes", null)
+            if (codesJson.isNullOrBlank()) {
+                val cached = prefs.getString("free_market_universe_json", null)
+                val cachedAt = prefs.getLong("free_market_universe_updated_at", 0L)
+                val universe = if (!cached.isNullOrBlank() && now - cachedAt < TimeUnit.DAYS.toMillis(7)) {
+                    JSONArray(cached)
+                } else {
+                    val listed = FreeEastMoneyClient.fetchAllAShares()
+                    JSONArray().also { arr -> listed.forEach { (code, name) ->
+                        arr.put(JSONObject().put("code", code).put("name", name))
+                    } }.also { arr ->
+                        prefs.edit().putString("free_market_universe_json", arr.toString())
+                            .putLong("free_market_universe_updated_at", now)
+                            .putInt("free_market_universe_count", arr.length()).commit()
+                    }
+                }
+                codesJson = universe.toString()
+                prefs.edit().putString("free_market_full_codes", codesJson).putInt("free_market_full_index", 0)
+                    .putInt("free_market_full_total", JSONArray(codesJson).length())
+                    .putInt("free_market_full_done", 0).putString("free_market_full_failed_codes", "[]")
+                    .putInt("free_market_full_retry_round", 0).putBoolean("free_market_full_retry_mode", false).commit()
+            }
+            val codes = JSONArray(codesJson)
+            val index = prefs.getInt("free_market_full_index", 0).coerceIn(0, codes.length())
+            if (index >= codes.length()) return finishFullMarket(prefs, codes)
+            val end = minOf(index + BATCH_SIZE, codes.length())
+            val failed = JSONArray(prefs.getString("free_market_full_failed_codes", "[]") ?: "[]")
+            val failedSet = (0 until failed.length()).mapNotNull { failed.optString(it).takeIf(String::isNotBlank) }.toMutableSet()
+            var success = prefs.getInt("free_market_full_success_count", 0)
+            var rowsWritten = prefs.getInt("free_market_full_rows", 0)
+            var lastError = prefs.getString("free_market_full_last_error", "").orEmpty()
+            val store = HistoricalBarStore.from(applicationContext)
+            for (i in index until end) {
+                if (!prefs.getBoolean("free_market_full_enabled", false)) return Result.success()
+                val code = codes.optJSONObject(i)?.optString("code").orEmpty()
+                try {
+                    require(code.matches(Regex("\\d{6}"))) { "无效股票代码" }
+                    val existing = JSONArray(store.readCodeJson(code, prefs))
+                    var latest = ""
+                    for (j in 0 until existing.length()) {
+                        val date = existing.optJSONObject(j)?.optString("date").orEmpty()
+                        if (date > latest) latest = date
+                    }
+                    val dateFormat = SimpleDateFormat("yyyyMMdd", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
+                    val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
+                    val begin = if (latest.isBlank()) {
+                        val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA)
+                        cal.add(Calendar.YEAR, -1)
+                        dateFormat.format(cal.time)
+                    } else {
+                        val parsed = isoFormat.parse(latest)
+                        val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA)
+                        if (parsed != null) cal.time = parsed
+                        cal.add(Calendar.DAY_OF_YEAR, -7)
+                        dateFormat.format(cal.time)
+                    }
+                    val bars = FreeEastMoneyClient.fetchDaily(code, begin, dateFormat.format(Date()))
+                    if (bars.isEmpty()) throw IllegalStateException("接口未返回日线")
+                    val fetchedAt = System.currentTimeMillis()
+                    val incoming = JSONArray()
+                    bars.forEach { bar ->
+                        incoming.put(JSONObject().put("code", code).put("date", bar.date)
+                            .put("open", bar.open).put("high", bar.high).put("low", bar.low)
+                            .put("close", bar.close).put("volume", bar.volume)
+                            .put("pctChange", bar.pctChange ?: JSONObject.NULL)
+                            .put("source", "东方财富公开历史K线").put("sourceApi", "Eastmoney kline")
+                            .put("adjustment", "未复权").put("fetchedAt", fetchedAt))
+                    }
+                    store.upsertJson(incoming.toString(), prefs)
+                    success++
+                    rowsWritten += bars.size
+                    failedSet.remove(code)
+                } catch (e: Exception) {
+                    failedSet.add(code)
+                    lastError = (e.message ?: "未知错误").take(140)
+                }
+                prefs.edit().putInt("free_market_full_index", i + 1)
+                    .putInt("free_market_full_done", i + 1).putInt("free_market_full_success_count", success)
+                    .putInt("free_market_full_rows", rowsWritten).putString("free_market_full_failed_codes", JSONArray(failedSet.toList()).toString())
+                    .putString("free_market_full_last_error", lastError)
+                    .putString("free_market_sync_status", "全市场下载中：${i + 1}/${codes.length()}，成功 $success，待重试 ${failedSet.size}")
+                    .putLong("free_market_sync_attempt", System.currentTimeMillis()).apply()
+                if (i < end - 1) Thread.sleep(350)
+            }
+            if (end < codes.length()) {
+                FreeMarketDataScheduler.enqueueContinuation(applicationContext)
+                return Result.success()
+            }
+            return finishFullMarket(prefs, codes)
+        } catch (e: Exception) {
+            prefs.edit().putString("free_market_sync_status", "全市场下载暂停：${(e.message ?: "数据源异常").take(140)}")
+                .putString("free_market_full_last_error", (e.message ?: "未知错误").take(140)).apply()
+            return Result.retry()
+        }
+    }
+
+    private fun finishFullMarket(prefs: android.content.SharedPreferences, currentCodes: JSONArray): Result {
+        val failed = JSONArray(prefs.getString("free_market_full_failed_codes", "[]") ?: "[]")
+        val retryRound = prefs.getInt("free_market_full_retry_round", 0)
+        val retryMode = prefs.getBoolean("free_market_full_retry_mode", false)
+        if (failed.length() > 0 && retryRound < 2) {
+            prefs.edit().putString("free_market_full_codes", failed.toString()).putInt("free_market_full_index", 0)
+                .putInt("free_market_full_total", failed.length()).putInt("free_market_full_done", 0)
+                .putString("free_market_full_failed_codes", "[]").putInt("free_market_full_retry_round", retryRound + 1)
+                .putBoolean("free_market_full_retry_mode", true)
+                .putString("free_market_sync_status", "全市场首轮完成，开始第 ${retryRound + 1} 轮失败重试：${failed.length()} 只").commit()
+            FreeMarketDataScheduler.enqueueContinuation(applicationContext)
+            return Result.success()
+        }
+        val universe = prefs.getString("free_market_universe_json", currentCodes.toString()) ?: currentCodes.toString()
+        val coverage = HistoricalBarStore.from(applicationContext).coverageSummary(prefs)
+        val total = prefs.getInt("free_market_universe_count", currentCodes.length())
+        val success = prefs.getInt("free_market_full_success_count", 0)
+        val rows = prefs.getInt("free_market_full_rows", 0)
+        val failedCount = failed.length()
+        prefs.edit().putString("free_market_full_codes", universe).putInt("free_market_full_index", 0)
+            .putInt("free_market_full_done", total).putBoolean("free_market_full_retry_mode", false)
+            .putInt("free_market_full_retry_round", 0).putLong("free_market_full_cycle_complete", System.currentTimeMillis())
+            .putString("free_market_sync_status", "全市场本轮完成：证券列表 $total 只；本轮成功 $success 只；失败待下轮补齐 $failedCount 只")
+            .putInt("free_market_sync_success_count", success).putInt("free_market_sync_failed_count", failedCount)
+            .putInt("free_market_sync_rows", rows).putString("free_market_coverage", coverage).commit()
+        return Result.success()
+    }
+
+    private fun runWatchlist(prefs: android.content.SharedPreferences): Result {
         val watch = prefs.getStringSet("watch", emptySet())?.toSet() ?: emptySet()
         val custom = prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
             row.split("\\t").firstOrNull()?.takeIf { it.matches(Regex("\\d{6}")) }
@@ -144,92 +354,44 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                 .putLong("free_market_sync_attempt", System.currentTimeMillis()).apply()
             return Result.success()
         }
-
-        val dateFormat = SimpleDateFormat("yyyyMMdd", Locale.CHINA).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
-        }
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
-        }
-        val today = dateFormat.format(Date())
-        val fetchedAt = System.currentTimeMillis()
-        var successCount = 0
-        var rowsCount = 0
-        var failedCount = 0
-        var latestDate = ""
+        val dateFormat = SimpleDateFormat("yyyyMMdd", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
+        var success = 0
+        var rows = 0
+        var failed = 0
         var lastError = ""
-        prefs.edit().putString("free_market_sync_status", "开始下载 " + codes.size + " 只自选/自定义股票日线")
-            .putInt("free_market_sync_total", codes.size).putInt("free_market_sync_done", 0).apply()
-
         codes.forEachIndexed { index, code ->
             try {
-                val existing = JSONArray(HistoricalBarStore.from(applicationContext).readCodeJson(code, prefs))
-                var latestExisting = ""
-                for (i in 0 until existing.length()) {
-                    val d = existing.optJSONObject(i)?.optString("date").orEmpty()
-                    if (d > latestExisting) latestExisting = d
-                }
-                val begin = if (latestExisting.isBlank()) {
-                    val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA)
-                    cal.add(Calendar.YEAR, -5)
-                    dateFormat.format(cal.time)
+                val store = HistoricalBarStore.from(applicationContext)
+                val existing = JSONArray(store.readCodeJson(code, prefs))
+                val latest = (0 until existing.length()).mapNotNull { existing.optJSONObject(it)?.optString("date") }.maxOrNull().orEmpty()
+                val begin = if (latest.isBlank()) {
+                    Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA).apply { add(Calendar.YEAR, -5) }.let(dateFormat::format)
                 } else {
-                    val parsed = isoFormat.parse(latestExisting)
-                    val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA)
-                    if (parsed != null) cal.time = parsed
-                    cal.add(Calendar.DAY_OF_YEAR, -7)
-                    dateFormat.format(cal.time)
+                    Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"), Locale.CHINA).apply {
+                        isoFormat.parse(latest)?.let { time = it }; add(Calendar.DAY_OF_YEAR, -7)
+                    }.let(dateFormat::format)
                 }
-                val bars = FreeEastMoneyClient.fetchDaily(code, begin, today)
-                if (bars.isNotEmpty()) {
-                    val incoming = JSONArray()
-                    bars.forEach { bar ->
-                        incoming.put(JSONObject()
-                            .put("code", code).put("date", bar.date)
-                            .put("open", bar.open).put("high", bar.high).put("low", bar.low)
-                            .put("close", bar.close).put("volume", bar.volume)
-                            .put("pctChange", bar.pctChange ?: JSONObject.NULL)
-                            .put("source", "东方财富公开历史K线").put("sourceApi", "Eastmoney kline")
-                            .put("adjustment", "未复权").put("fetchedAt", fetchedAt))
-                    }
-                    HistoricalBarStore.from(applicationContext).upsertJson(incoming.toString(), prefs)
-                    successCount++
-                    rowsCount += bars.size
-                    latestDate = maxOf(latestDate, bars.last().date)
-                }
-            } catch (e: Exception) {
-                failedCount++
-                lastError = (e.message ?: "未知错误").take(140)
-            }
-            prefs.edit()
-                .putInt("free_market_sync_done", index + 1)
-                .putString("free_market_sync_status", "免费行情下载中：" + (index + 1) + "/" + codes.size +
-                    "，成功 " + successCount + "，失败 " + failedCount)
-                .apply()
-            if (index < codes.lastIndex) {
-                try { Thread.sleep(350) } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return Result.retry()
-                }
-            }
+                val bars = FreeEastMoneyClient.fetchDaily(code, begin, dateFormat.format(Date()))
+                if (bars.isEmpty()) throw IllegalStateException("接口未返回日线")
+                val incoming = JSONArray()
+                bars.forEach { b -> incoming.put(JSONObject().put("code", code).put("date", b.date).put("open", b.open)
+                    .put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
+                    .put("pctChange", b.pctChange ?: JSONObject.NULL).put("source", "东方财富公开历史K线")
+                    .put("sourceApi", "Eastmoney kline").put("adjustment", "未复权").put("fetchedAt", System.currentTimeMillis())) }
+                store.upsertJson(incoming.toString(), prefs)
+                success++; rows += bars.size
+            } catch (e: Exception) { failed++; lastError = (e.message ?: "未知错误").take(140) }
+            prefs.edit().putInt("free_market_sync_done", index + 1).putInt("free_market_sync_total", codes.size)
+                .putString("free_market_sync_status", "自选股下载中：${index + 1}/${codes.size}，成功 $success，失败 $failed").apply()
+            if (index < codes.lastIndex) Thread.sleep(350)
         }
-
-        val status = when {
-            successCount == 0 && failedCount > 0 -> "免费行情下载失败：" + lastError
-            successCount == 0 -> "本次没有返回日线，可能是休市日或数据源暂不可用"
-            failedCount > 0 -> "部分完成：成功 " + successCount + " 只、失败 " + failedCount + " 只；最后错误：" + lastError
-            else -> "下载成功：" + successCount + " 只股票、" + rowsCount + " 条日线"
-        }
-        val editor = prefs.edit()
-            .putString("free_market_sync_status", status)
-            .putLong("free_market_sync_attempt", fetchedAt)
-            .putInt("free_market_sync_success_count", successCount)
-            .putInt("free_market_sync_failed_count", failedCount)
-            .putInt("free_market_sync_rows", rowsCount)
-            .putString("free_market_sync_latest_date", latestDate)
-        if (successCount > 0) editor.putLong("free_market_sync_success", fetchedAt)
-        editor.commit()
-        return if (successCount == 0 && failedCount > 0) Result.retry() else Result.success()
+        prefs.edit().putString("free_market_sync_status", if (failed == 0) "自选股下载成功：$success 只、$rows 条日线" else "自选股部分完成：成功 $success 只、失败 $failed 只；$lastError")
+            .putLong("free_market_sync_attempt", System.currentTimeMillis())
+            .putLong(if (success > 0) "free_market_sync_success" else "free_market_sync_attempt", System.currentTimeMillis())
+            .putInt("free_market_sync_success_count", success).putInt("free_market_sync_failed_count", failed)
+            .putInt("free_market_sync_rows", rows).commit()
+        return if (success == 0 && failed > 0) Result.retry() else Result.success()
     }
 }
 
@@ -239,25 +401,34 @@ internal fun FreeMarketDataScreen(context: Context, prefs: android.content.Share
     val status = remember(refresh) { prefs.getString("free_market_sync_status", "尚未同步") ?: "尚未同步" }
     val lastDate = remember(refresh) { prefs.getString("free_market_sync_latest_date", "") ?: "" }
     val lastSuccess = remember(refresh) { prefs.getLong("free_market_sync_success", 0L) }
-    val total = remember(refresh) { prefs.getInt("free_market_sync_total", 0) }
-    val done = remember(refresh) { prefs.getInt("free_market_sync_done", 0) }
+    val total = remember(refresh) { prefs.getInt("free_market_full_total", prefs.getInt("free_market_sync_total", 0)) }
+    val done = remember(refresh) { prefs.getInt("free_market_full_done", prefs.getInt("free_market_sync_done", 0)) }
+    val fullEnabled = remember(refresh) { prefs.getBoolean("free_market_full_enabled", false) }
+    val universeCount = remember(refresh) { prefs.getInt("free_market_universe_count", 0) }
+    val success = remember(refresh) { prefs.getInt("free_market_sync_success_count", 0) }
+    val failed = remember(refresh) { prefs.getInt("free_market_sync_failed_count", 0) }
     val rows = remember(refresh) { prefs.getInt("free_market_sync_rows", 0) }
+    val coverage = remember(refresh) { runCatching { HistoricalBarStore.from(context).coverageSummary(prefs) }.getOrDefault("本地数据统计暂不可用") }
     val lastTime = if (lastSuccess > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(lastSuccess)) else "暂无"
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("免费行情自动下载", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text("不需要 Tushare Token 或付费会员。数据直接从公开行情接口下载，并写入本机 SQLite。", color = Color(0xFF9EADBF), fontSize = 12.sp)
-        Button(onClick = { FreeMarketDataScheduler.requestNow(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
-            Text("立即下载自选股近5年日线")
+        Text("公开行情接口，无需 Tushare Token 或会员。数据下载后写入本机 SQLite。", color = Color(0xFF9EADBF), fontSize = 12.sp)
+        Button(onClick = { FreeMarketDataScheduler.startFullMarket(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (fullEnabled) "继续全市场下载" else "启动全市场日线下载")
         }
-        OutlinedButton(onClick = { FreeMarketDataScheduler.ensureScheduled(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
-            Text("启用每日自动更新")
+        OutlinedButton(onClick = { FreeMarketDataScheduler.pauseFullMarket(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
+            Text("暂停全市场下载（保留进度）")
         }
-        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新同步状态") }
-        Text("同步状态：" + status, color = Color(0xFF55C2A5), fontWeight = FontWeight.Medium, fontSize = 13.sp)
-        Text("进度：" + done + " / " + total + " · 本次写入/更新 " + rows + " 条", color = Color.White, fontSize = 12.sp)
-        Text("最新行情日期：" + (lastDate.ifBlank { "暂无" }) + " · 最近成功：" + lastTime, color = Color(0xFF9EADBF), fontSize = 11.sp)
-        Text("下载范围：当前自选股 + 自定义股票，最多每次80只。首次下载近5年日线；已有数据时从最新日期前7天补齐并更新。", color = Color(0xFF9EADBF), fontSize = 11.sp)
-        Text("数据口径：东方财富公开历史K线接口，未复权日线；成交量单位为手。该接口并非稳定承诺的官方开放API，可能限流、调整或暂时不可用。此功能不下载全市场所有股票，也不提供秒级实时行情。", color = Color(0xFFFFB36B), fontSize = 11.sp)
-        Text("提示：先到“自选”页面把需要跟踪的股票加入自选，再执行下载。手机需联网；Android 可能延迟后台任务。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        OutlinedButton(onClick = { FreeMarketDataScheduler.requestNow(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
+            Text("仅同步自选股")
+        }
+        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新下载状态与覆盖率") }
+        Text("同步状态：$status", color = Color(0xFF55C2A5), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        Text("证券列表：$universeCount 只 · 当前批次进度：$done / $total", color = Color.White, fontSize = 12.sp)
+        Text("本轮成功：$success 只 · 失败待重试：$failed 只 · 写入/更新：$rows 条日线", color = Color.White, fontSize = 12.sp)
+        Text("本地覆盖率：$coverage", color = Color(0xFF9EADBF), fontSize = 12.sp)
+        Text("最新行情日期：${lastDate.ifBlank { "暂无" }} · 最近成功：$lastTime", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        Text("全市场范围：沪深主板、创业板、科创板及北交所可识别证券。分批每次10只，自动续接；首次每只下载近1年未复权日线，已有数据时从最新日期前7天重叠补齐。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        Text("说明：东方财富公开接口不是稳定承诺的官方开放 API，可能限流、调整或暂时不可用；失败证券会进入最多2轮自动重试。后台任务受 Android 调度与网络状态影响。", color = Color(0xFFFFB36B), fontSize = 11.sp)
     }
 }
