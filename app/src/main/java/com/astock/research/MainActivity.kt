@@ -498,7 +498,7 @@ private fun Overview(watchCount: Int, hasNotes: Boolean, hasAlerts: Boolean, nav
             InfoCard("自选股票", "$watchCount 只", Modifier.weight(1f))
             InfoCard("研究笔记", if (hasNotes) "已记录" else "待建立", Modifier.weight(1f))
         }
-        InfoCard("行情状态", "未接入实时行情")
+        InfoCard("行情状态", "联网报价入口已启用")
         InfoCard("数据原则", "不展示虚构价格、估值或资金流")
         Text("快速入口", color = Color.White, fontWeight = FontWeight.Bold)
         listOf("股票库", "选股", "研究", "自选", "风控", "笔记", "数据源").forEach { p ->
