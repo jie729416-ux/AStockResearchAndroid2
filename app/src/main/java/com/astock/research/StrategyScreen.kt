@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -85,10 +86,11 @@ private fun sBacktest(b:List<SBar>,type:String,initial:Double,commissionBps:Doub
 
 @Composable
 internal fun StrategyScreen(prefs:SharedPreferences){
+  val context=LocalContext.current
  var strategy by remember{mutableStateOf(sNames.first())};var code by remember{mutableStateOf("")}
  var capital by remember{mutableStateOf("100000")};var commission by remember{mutableStateOf("3")};var stamp by remember{mutableStateOf("5")};var slip by remember{mutableStateOf("5")};var horizonDays by remember{mutableIntStateOf(20)};var run by remember{mutableStateOf(false)}
  val bars=remember{runCatching{
-  val a=JSONArray(prefs.getString("historical_bars","[]")?:"[]")
+  val a=JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
   (0 until a.length()).mapNotNull{n->val o=a.getJSONObject(n);val x=SBar(o.optString("code"),o.optString("date"),o.optDouble("open"),o.optDouble("high"),o.optDouble("low"),o.optDouble("close"),o.optDouble("volume"));if(x.code.matches(Regex("\\d{6}"))&&x.open>0&&x.close>0&&x.high>=max(x.open,x.close)&&x.low<=min(x.open,x.close))x else null}.groupBy{it.code}.mapValues{it.value.distinctBy{x->x.date}.sortedBy{x->x.date}}
  }.getOrDefault(emptyMap())}
  val candidates=bars.mapNotNull{(c,series)->if(series.size<30)null else{val s=sSignal(series,series.lastIndex,strategy);if(s.buy)Triple(c,series.last(),s)else null}}.sortedByDescending{it.third.score}
