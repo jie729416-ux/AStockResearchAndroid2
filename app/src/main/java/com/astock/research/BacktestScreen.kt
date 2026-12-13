@@ -29,16 +29,19 @@ private data class HistoricalImportResult(val bars: List<HistoricalBar>, val ski
 private data class BacktestResult(
     val finalEquity: Double, val returnPct: Double, val annualizedPct: Double,
     val maxDrawdownPct: Double, val completedTrades: Int, val openShares: Long,
-    val feeTotal: Double, val slippageTotal: Double, val bars: Int, val winRatePct: Double, val profitFactor: Double?, val netProfit: Double, val netLoss: Double
+    val feeTotal: Double, val stampDutyTotal: Double, val transferFeeTotal: Double, val slippageTotal: Double, val bars: Int, val winRatePct: Double, val profitFactor: Double?, val netProfit: Double, val netLoss: Double
 )
 
 private fun calculateSmaBacktest(
     bars: List<HistoricalBar>, shortPeriod: Int, longPeriod: Int,
     initialCash: Double, commissionBps: Double, slippageBps: Double,
+    minimumCommission: Double = 5.0, stampDutyBps: Double = 5.0, transferFeeBps: Double = 0.1,
     evaluationStartIndex: Int = 0
 ): BacktestResult? {
     if (bars.size < longPeriod + 2 || shortPeriod < 2 || shortPeriod >= longPeriod ||
-        initialCash <= 0 || evaluationStartIndex < 0 || evaluationStartIndex >= bars.size) return null
+        initialCash <= 0 || commissionBps < 0 || slippageBps < 0 || minimumCommission < 0 || stampDutyBps < 0 || transferFeeBps < 0 ||
+        !listOf(initialCash, commissionBps, slippageBps, minimumCommission, stampDutyBps, transferFeeBps).all { it.isFinite() } ||
+        evaluationStartIndex < 0 || evaluationStartIndex >= bars.size) return null
     val closes = bars.map { it.close }
     fun sma(end: Int, period: Int): Double = (end - period + 1..end).map { closes[it] }.average()
     val commission = commissionBps / 10000.0
@@ -47,6 +50,8 @@ private fun calculateSmaBacktest(
     var shares = 0L
     var completed = 0
     var fees = 0.0
+    var stampDuties = 0.0
+    var transferFees = 0.0
     var slippageCosts = 0.0
     var entryCost = 0.0
     var netProfit = 0.0
@@ -65,26 +70,37 @@ private fun calculateSmaBacktest(
             val executionOpen = bars[day].open
             if (shares == 0L && previousShort <= previousLong && currentShort > currentLong) {
                 val executionPrice = executionOpen * (1 + slippage)
-                val lotCost = executionPrice * (1 + commission) * 100
-                val lots = kotlin.math.floor(cash / lotCost).toLong().coerceAtLeast(0)
+                var lots = kotlin.math.floor(cash / (executionPrice * 100 * (1 + commission + transferFeeBps / 10000.0))).toLong().coerceAtLeast(0)
+                while (lots > 0) {
+                    val n = lots * 100 * executionPrice
+                    val estimate = if (commissionBps > 0) maxOf(n * commission, minimumCommission) else 0.0
+                    if (n + estimate + n * transferFeeBps / 10000.0 <= cash) break
+                    lots--
+                }
                 val buyShares = lots * 100
                 if (buyShares > 0) {
                     val notional = buyShares * executionPrice
                     slippageCosts += buyShares * (executionPrice - executionOpen)
-                    val fee = notional * commission
-                    cash -= notional + fee
+                    val fee = if (commissionBps > 0) maxOf(notional * commission, minimumCommission) else 0.0
+                    val transfer = notional * transferFeeBps / 10000.0
+                    cash -= notional + fee + transfer
                     shares = buyShares
                     fees += fee
-                    entryCost = notional + fee
+                    transferFees += transfer
+                    entryCost = notional + fee + transfer
                 }
             } else if (shares > 0 && previousShort >= previousLong && currentShort < currentLong) {
                 val executionPrice = executionOpen * (1 - slippage)
                 val notional = shares * executionPrice
                 slippageCosts += shares * (executionOpen - executionPrice)
-                val fee = notional * commission
-                cash += notional - fee
+                val fee = if (commissionBps > 0) maxOf(notional * commission, minimumCommission) else 0.0
+                val stampDuty = notional * stampDutyBps / 10000.0
+                val transfer = notional * transferFeeBps / 10000.0
+                cash += notional - fee - stampDuty - transfer
                 fees += fee
-                val tradePnl = (notional - fee) - entryCost
+                stampDuties += stampDuty
+                transferFees += transfer
+                val tradePnl = (notional - fee - stampDuty - transfer) - entryCost
                 if (tradePnl > 0) { netProfit += tradePnl; wins++ } else if (tradePnl < 0) { netLoss += -tradePnl }
                 shares = 0
                 entryCost = 0.0
@@ -99,7 +115,7 @@ private fun calculateSmaBacktest(
     val returnPct = (finalEquity / initialCash - 1) * 100
     val evaluationDays = bars.size - evaluationStartIndex
     val annualized = if (evaluationDays > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (evaluationDays - 1)) - 1) * 100 else -100.0
-    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, slippageCosts, evaluationDays, if (completed > 0) wins * 100.0 / completed else 0.0, if (netLoss > 0) netProfit / netLoss else null, netProfit, netLoss)
+    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, stampDuties, transferFees, slippageCosts, evaluationDays, if (completed > 0) wins * 100.0 / completed else 0.0, if (netLoss > 0) netProfit / netLoss else null, netProfit, netLoss)
 }
 
  
@@ -113,7 +129,8 @@ private data class WalkForwardResult(
 
 private fun calculateWalkForward(
     bars: List<HistoricalBar>, shortPeriod: Int, longPeriod: Int,
-    initialCash: Double, commissionBps: Double, slippageBps: Double
+    initialCash: Double, commissionBps: Double, slippageBps: Double,
+    minimumCommission: Double, stampDutyBps: Double, transferFeeBps: Double
 ): WalkForwardResult? {
     // First half is an expanding warm-up/history window; the remaining dates are split
     // into three strictly chronological, non-overlapping out-of-sample test folds.
@@ -130,7 +147,7 @@ private fun calculateWalkForward(
         if (size < 20 || end > bars.size) return null
         val prefix = bars.take(end)
         val result = calculateSmaBacktest(prefix, shortPeriod, longPeriod, initialCash,
-            commissionBps, slippageBps, evaluationStartIndex = start) ?: return null
+            commissionBps, slippageBps, minimumCommission, stampDutyBps, transferFeeBps, evaluationStartIndex = start) ?: return null
         folds += WalkForwardFold("第${index + 1}段", bars[start].date, bars[end - 1].date, result)
         start = end
     }
@@ -164,6 +181,9 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
     var initialCash by remember { mutableStateOf("100000") }
     var commissionBps by remember { mutableStateOf("3") }
     var slippageBps by remember { mutableStateOf("5") }
+    var minimumCommission by remember { mutableStateOf("5") }
+    var stampDutyBps by remember { mutableStateOf("5") }
+    var transferFeeBps by remember { mutableStateOf("0.1") }
     var result by remember { mutableStateOf<BacktestResult?>(null) }
     var walkForwardResult by remember { mutableStateOf<WalkForwardResult?>(null) }
 
@@ -237,6 +257,11 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     BacktestField("佣金（基点）", commissionBps, { commissionBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
                     BacktestField("滑点（基点）", slippageBps, { slippageBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    BacktestField("最低佣金/单（元）", minimumCommission, { minimumCommission = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
+                    BacktestField("卖出印花税（基点）", stampDutyBps, { stampDutyBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
+                }
+                BacktestField("双向过户费（基点）", transferFeeBps, { transferFeeBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null })
                 Button(onClick = {
                     walkForwardResult = null
                     val s = shortPeriod.toIntOrNull() ?: 0
@@ -244,9 +269,12 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val cash = initialCash.toDoubleOrNull() ?: 0.0
                     val fee = commissionBps.toDoubleOrNull() ?: 0.0
                     val slip = slippageBps.toDoubleOrNull() ?: 0.0
-                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
+                    val minFee = minimumCommission.toDoubleOrNull() ?: -1.0
+                    val stamp = stampDutyBps.toDoubleOrNull() ?: -1.0
+                    val transfer = transferFeeBps.toDoubleOrNull() ?: -1.0
+                    val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0 && minFee.isFinite() && minFee in 0.0..1000.0 && stamp.isFinite() && stamp in 0.0..100.0 && transfer.isFinite() && transfer in 0.0..10.0
                     val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
-                    result = if (validInputs && dataGatePassed) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip) else null
+                    result = if (validInputs && dataGatePassed) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer) else null
                     message = when {
                         hasMixedAdjustment -> "回测已阻止：请先统一该股票历史日线的复权口径。"
                         hasUnknownAdjustment && !confirmUnknownAdjustment -> "回测已阻止：请核对并确认未知复权口径的数据。"
@@ -263,7 +291,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val slip = slippageBps.toDoubleOrNull() ?: 0.0
                     val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0
                     val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
-                    walkForwardResult = if (validInputs && dataGatePassed) calculateWalkForward(selectedBars, s, l, cash, fee, slip) else null
+                    walkForwardResult = if (validInputs && dataGatePassed) calculateWalkForward(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer) else null
                     message = when {
                         hasMixedAdjustment -> "滚动验证已阻止：请先统一该股票历史日线的复权口径。"
                         hasUnknownAdjustment && !confirmUnknownAdjustment -> "滚动验证已阻止：请先确认数据复权口径。"
@@ -278,9 +306,12 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     BacktestMetric("年化收益率估算", r.annualizedPct, true, true)
                     BacktestMetric("最大回撤", r.maxDrawdownPct, true)
                     BacktestMetric("已完成交易次数", r.completedTrades.toDouble(), false, false, true)
-                    BacktestMetric("累计佣金", r.feeTotal, false)
+                    BacktestMetric("累计佣金（含每笔最低收费）", r.feeTotal, false)
+                    BacktestMetric("卖出印花税", r.stampDutyTotal, false)
+                    BacktestMetric("双向过户费", r.transferFeeTotal, false)
                     BacktestMetric("估算滑点成本", r.slippageTotal, false)
-                    BacktestMetric("佣金+滑点成本", r.feeTotal + r.slippageTotal, false)
+                    BacktestMetric("交易费用合计（不含滑点）", r.feeTotal + r.stampDutyTotal + r.transferFeeTotal, false)
+                    BacktestMetric("费用+滑点成本", r.feeTotal + r.stampDutyTotal + r.transferFeeTotal + r.slippageTotal, false)
                     BacktestMetric("已完成交易胜率", r.winRatePct, true)
                     Text("净利润因子：" + (if (r.completedTrades == 0) "无完整交易（不可计算）" else r.profitFactor?.let { fmtBt(it) } ?: "无亏损交易（不可计算）") + " · 净盈利 ¥" + fmtBt(r.netProfit) + " · 净亏损 ¥" + fmtBt(r.netLoss), color = Color(0xFF9EADBF), fontSize = 10.sp)
                     BacktestMetric("期末持股", r.openShares.toDouble(), false, false, true)
