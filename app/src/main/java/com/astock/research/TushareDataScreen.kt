@@ -78,7 +78,7 @@ internal data class TushareDailyBar(
 )
 
 internal object TushareHttpClient {
-    private fun fetchDaily(token: String, code: String, start: String, end: String): List<TushareDailyBar> {
+    internal fun fetchDaily(token: String, code: String, start: String, end: String): List<TushareDailyBar> {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
             code.firstOrNull() == '6' || code.firstOrNull() == '9' -> "$code.SH"
@@ -171,7 +171,7 @@ internal object TushareHttpClient {
         }.sortedByDescending { it.annDate }
     }
 
-    private fun fetchStockBasic(token: String): List<Stock> {
+    internal fun fetchStockBasic(token: String): List<Stock> {
         val data = requestData("stock_basic", token, JSONObject().put("exchange", "").put("list_status", "L"),
             "ts_code,symbol,name,industry,market,list_date,exchange")
         val fields = data.optJSONArray("fields") ?: return emptyList()
@@ -192,7 +192,7 @@ internal object TushareHttpClient {
         }
     }
 
-    private fun fetchFinancialIndicators(token: String, code: String, start: String, end: String): List<JSONObject> {
+    internal fun fetchFinancialIndicators(token: String, code: String, start: String, end: String): List<JSONObject> {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
             code.firstOrNull() == '6' || code.firstOrNull() == '9' -> "$code.SH"
