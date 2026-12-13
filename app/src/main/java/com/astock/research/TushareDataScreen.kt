@@ -130,10 +130,79 @@ private object TushareHttpClient {
             connection.disconnect()
         }
     }
+
+    fun fetchStockBasic(token: String): List<Stock> {
+        val data = requestData("stock_basic", token, JSONObject().put("exchange", "").put("list_status", "L"),
+            "ts_code,symbol,name,industry,market,list_date,exchange")
+        val fields = data.optJSONArray("fields") ?: return emptyList()
+        val items = data.optJSONArray("items") ?: return emptyList()
+        val idx = (0 until fields.length()).associate { fields.getString(it) to it }
+        fun col(name: String) = idx[name] ?: -1
+        val codeIdx = col("symbol"); val nameIdx = col("name"); val industryIdx = col("industry"); val marketIdx = col("market")
+        if (listOf(codeIdx, nameIdx).any { it < 0 }) throw IllegalStateException("股票基础信息响应缺少必要字段")
+        return (0 until items.length()).mapNotNull { i ->
+            val row = items.getJSONArray(i)
+            val code = row.optString(codeIdx)
+            val name = row.optString(nameIdx)
+            if (code.matches(Regex("\\d{6}")) && name.isNotBlank()) {
+                val industry = if (industryIdx >= 0) row.optString(industryIdx) else ""
+                val market = if (marketIdx >= 0) row.optString(marketIdx) else ""
+                Stock(code, name, industry.ifBlank { market.ifBlank { "未分类" } }, "Tushare Pro 股票基础信息")
+            } else null
+        }
+    }
+
+    fun fetchFinancialIndicators(token: String, code: String, start: String, end: String): List<JSONObject> {
+        val tsCode = when {
+            code.startsWith("92") -> "$code.BJ"
+            code.firstOrNull() == '6' || code.firstOrNull() == '9' -> "$code.SH"
+            code.firstOrNull() in listOf('0', '2', '3') -> "$code.SZ"
+            code.firstOrNull() in listOf('4', '8') -> "$code.BJ"
+            else -> throw IllegalArgumentException("暂不支持该股票代码的交易所后缀映射")
+        }
+        val names = "ts_code,ann_date,end_date,eps,fcff,roe,roe_waa,roa,netprofit_margin,grossprofit_margin,ocf_to_or,debt_to_assets,netprofit_yoy,or_yoy,ocf_yoy"
+        val data = requestData("fina_indicator", token,
+            JSONObject().put("ts_code", tsCode).put("start_date", start).put("end_date", end), names)
+        val fields = data.optJSONArray("fields") ?: return emptyList()
+        val items = data.optJSONArray("items") ?: return emptyList()
+        val index = (0 until fields.length()).associate { fields.getString(it) to it }
+        return (0 until items.length()).map { i ->
+            val row = items.getJSONArray(i)
+            val out = JSONObject().put("code", code)
+            names.split(",").forEach { field ->
+                val position = index[field]
+                if (position != null) out.put(field, if (row.isNull(position)) JSONObject.NULL else row.get(position))
+            }
+            out
+        }.sortedBy { it.optString("end_date") }
+    }
+
+    private fun requestData(apiName: String, token: String, params: JSONObject, fields: String): JSONObject {
+        val body = JSONObject().put("api_name", apiName).put("token", token).put("params", params).put("fields", fields)
+        val connection = (URL("https://api.tushare.pro").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 30000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+            val stream = if (connection.responseCode in 200..299) connection.inputStream
+                else connection.errorStream ?: throw IllegalStateException("HTTP ${connection.responseCode}")
+            val root = JSONObject(stream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val apiCode = root.optInt("code", -1)
+            if (apiCode != 0) throw IllegalStateException("Tushare 返回错误 $apiCode：${root.optString("msg")}")
+            return root.optJSONObject("data") ?: JSONObject()
+        } finally {
+            connection.disconnect()
+        }
+    }
 }
 
 @Composable
-internal fun TushareDataScreen(prefs: SharedPreferences) {
+internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (List<Stock>) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val securePrefs = remember { context.getSharedPreferences("secure_tushare", Context.MODE_PRIVATE) }
     var tokenInput by remember { mutableStateOf("") }
