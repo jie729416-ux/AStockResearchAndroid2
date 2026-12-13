@@ -38,7 +38,7 @@ private object TencentQuoteClient {
     } }
    }
    if(out.isEmpty()) error("行情源未返回有效报价，可能是网络限制或接口调整")
-   out
+   return out
   } finally { c.disconnect() }
  }
 }
