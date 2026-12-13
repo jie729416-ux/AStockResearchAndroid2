@@ -68,7 +68,7 @@ internal fun PortfolioScreen(prefs: SharedPreferences) {
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("持仓明细（\${holdings.size}）", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("持仓明细（${holdings.size}）", color = Color.White, fontWeight = FontWeight.Bold)
             TextButton(onClick = { showAdd = true }) { Text("＋ 添加持仓") }
         }
         if (holdings.isEmpty()) {
@@ -84,13 +84,13 @@ internal fun PortfolioScreen(prefs: SharedPreferences) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
                                     Text(h.name, color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text("\${h.code} · \${h.shares} 股", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                                    Text("${h.code} · ${h.shares} 股", color = Color(0xFF9EADBF), fontSize = 11.sp)
                                 }
                                 TextButton(onClick = { persist(holdings.filterNot { it.code == h.code }) }) { Text("删除", color = Color(0xFFFFB36B)) }
                             }
-                            Text("成本 ¥\${fmt(h.cost)}  |  参考价 ¥\${fmt(h.referencePrice)}", color = Color(0xFF9EADBF), fontSize = 12.sp)
-                            Text("参考市值 ¥\${fmt(value)}  |  盈亏 ¥\${fmt(pnl)}", color = if (pnl >= 0) Color(0xFF55C2A5) else Color(0xFFFF8B80), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("组合占比 \${fmt(weight)}%", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                            Text("成本 ¥${fmt(h.cost)}  |  参考价 ¥${fmt(h.referencePrice)}", color = Color(0xFF9EADBF), fontSize = 12.sp)
+                            Text("参考市值 ¥${fmt(value)}  |  盈亏 ¥${fmt(pnl)}", color = if (pnl >= 0) Color(0xFF55C2A5) else Color(0xFFFF8B80), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("组合占比 ${fmt(weight)}%", color = Color(0xFF9EADBF), fontSize = 11.sp)
                             TextButton(onClick = { code = h.code; name = h.name; shares = h.shares.toString(); cost = h.cost.toString(); price = h.referencePrice.toString(); showAdd = true }) { Text("修改持仓", color = Color(0xFF55C2A5)) }
                         }
                     }
@@ -138,7 +138,7 @@ private fun SummaryTile(title: String, value: Double, modifier: Modifier = Modif
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B)), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(10.dp)) {
             Text(title, color = Color(0xFF9EADBF), fontSize = 10.sp)
-            Text(if (percent) "\${fmt(value)}%" else "¥\${fmt(value)}", color = if (colorize && value < 0) Color(0xFFFF8B80) else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(if (percent) "${fmt(value)}%" else "¥${fmt(value)}", color = if (colorize && value < 0) Color(0xFFFF8B80) else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
