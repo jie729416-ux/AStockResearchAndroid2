@@ -31,7 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private object TushareTokenVault {
+internal object TushareTokenVault {
     private const val alias = "astock_tushare_token_v1"
 
     private fun key(): SecretKey {
