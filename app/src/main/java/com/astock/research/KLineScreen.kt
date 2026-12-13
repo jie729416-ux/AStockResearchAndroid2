@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -60,12 +61,13 @@ private fun aggregateBars(input:List<KBar>,period:String):List<KPoint> {
 
 @Composable
 internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
+     val context = LocalContext.current
     var code by remember(defaultCode) { mutableStateOf(defaultCode) }
     var period by remember { mutableStateOf("日K") }
     var count by remember { mutableStateOf("120") }
     var refresh by remember { mutableIntStateOf(0) }
     var selectedIndex by remember { mutableIntStateOf(-1) }
-    val raw=prefs.getString("historical_bars","[]")?:"[]"
+    val raw=HistoricalBarStore.from(context).readAllJson(prefs)
     val all=remember(raw,refresh) {
         runCatching {
             val a=JSONArray(raw)
