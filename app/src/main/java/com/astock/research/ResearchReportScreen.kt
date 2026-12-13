@@ -65,13 +65,13 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
                 if (paragraph.isBlank()) {
                     y += 9f
                 } else {
-                    val chars = paragraph.toCharArray()
                     var offset = 0
-                    while (offset < chars.size) {
+                    while (offset < paragraph.length) {
                         if (y > pageHeight - 48f) nextPage()
-                        val count = paint.breakText(chars, offset, chars.size - offset, true, pageWidth - margin * 2, null)
+                        val remaining = paragraph.substring(offset)
+                        val count = paint.breakText(remaining, 0, remaining.length, true, pageWidth - margin * 2, null)
                             .coerceAtLeast(1)
-                        canvas.drawText(String(chars, offset, count), margin, y, paint)
+                        canvas.drawText(remaining.substring(0, count), margin, y, paint)
                         offset += count
                         y += 17f
                     }
