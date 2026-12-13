@@ -81,6 +81,22 @@ internal class HistoricalBarStore private constructor(context: Context) :
         return result.toString()
     }
 
+    /** Read one security's bars through the composite primary-key index. */
+    @Synchronized
+    fun readCodeJson(code: String, prefs: SharedPreferences): String {
+        migrateLegacyIfNeeded(prefs)
+        val result = JSONArray()
+        readableDatabase.rawQuery(
+            "SELECT payload FROM $TABLE WHERE code = ? ORDER BY trade_date",
+            arrayOf(code.trim())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.put(JSONObject(cursor.getString(0)))
+            }
+        }
+        return result.toString()
+    }
+
     @Synchronized
     fun replaceAllJson(raw: String, prefs: SharedPreferences) {
         val rows = JSONArray(raw)
