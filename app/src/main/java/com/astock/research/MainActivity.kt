@@ -1,6 +1,8 @@
 package com.astock.research
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,7 +63,7 @@ private fun ResearchApp() {
     var showRestoreConfirm by remember { mutableStateOf(false) }
     val exportTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching {
-            val csv = "代码,名称,行业\\n600000,浦发银行,银行\\n000001,平安银行,银行\\n"
+            val csv = "代码,名称,行业\n600000,浦发银行,银行\n000001,平安银行,银行\n"
             context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
                 ?: error("无法写入模板文件")
             backupMessage = "股票导入模板已导出。请按每行一只股票填写。"
@@ -139,7 +141,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记", "备份")
+    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记", "备份", "数据源")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -153,7 +155,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("离线研究工作台 · 1.3.0", color = Muted, fontSize = 12.sp)
+                    Text("离线研究工作台 · 1.5.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -246,6 +248,25 @@ private fun ResearchApp() {
                     Text("研究笔记", color = Color.White, fontWeight = FontWeight.Bold)
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
+                }
+                "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("数据源管理", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("当前版本仅提供可信公开信息入口和接入状态登记，不会自动抓取或生成实时行情。", color = Muted, fontSize = 12.sp)
+                    DataSourceRow("上海证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.sse.com.cn/") {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.sse.com.cn/")))
+                    }
+                    DataSourceRow("深圳证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.szse.cn/") {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.szse.cn/")))
+                    }
+                    DataSourceRow("北京证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.bse.cn/") {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.bse.cn/")))
+                    }
+                    DataSourceRow("巨潮资讯", "上市公司公告与定期报告", "公告检索入口；本应用尚未自动同步公告。", "https://www.cninfo.com.cn/") {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.cninfo.com.cn/")))
+                    }
+                    Text("接入原则", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("后续接入前需核实数据授权、接口条款、更新频率、历史数据范围和异常处理。未完成验证前，不显示模拟价格、财务指标或资金流。", color = Muted, fontSize = 12.sp)
+                    Text("股票库目前包含内置示例及你自行导入的股票，不等于完整 A 股证券主数据。", color = Color(0xFFFFB36B), fontSize = 12.sp)
                 }
                 "备份" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("本地数据备份与恢复", color = Color.White, fontWeight = FontWeight.Bold)
@@ -356,6 +377,21 @@ private fun ResearchApp() {
 }
 
 @Composable
+private fun DataSourceRow(name: String, coverage: String, status: String, url: String, onOpen: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(coverage, color = Accent, fontSize = 12.sp)
+            Text(status, color = Muted, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(url, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onOpen) { Text("打开官网", color = Accent) }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Overview(watchCount: Int, hasNotes: Boolean, hasAlerts: Boolean, navigate: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +401,7 @@ private fun Overview(watchCount: Int, hasNotes: Boolean, hasAlerts: Boolean, nav
         InfoCard("行情状态", "未接入实时行情")
         InfoCard("数据原则", "不展示虚构价格、估值或资金流")
         Text("快速入口", color = Color.White, fontWeight = FontWeight.Bold)
-        listOf("股票库", "选股", "研究", "自选", "风控", "笔记").forEach { p ->
+        listOf("股票库", "选股", "研究", "自选", "风控", "笔记", "数据源").forEach { p ->
             Text("›  $p", color = Accent, modifier = Modifier.fillMaxWidth().clickable { navigate(p) }.padding(10.dp))
         }
         Text("预警规则：${if (hasAlerts) "已保存本地规则" else "尚未设置"}", color = Muted, fontSize = 12.sp)
