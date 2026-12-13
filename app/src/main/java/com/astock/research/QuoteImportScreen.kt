@@ -77,7 +77,7 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
         OutlinedButton(onClick = { templateLauncher.launch("A股行情导入模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出 CSV 模板") }
         OutlinedButton(onClick = { persist(emptyList()); message = "已清空本地导入的行情快照。" }, modifier = Modifier.fillMaxWidth()) { Text("清空行情快照") }
         if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
-        InfoCard("当前状态", if (quotes.isEmpty()) "尚未导入行情快照" else "已导入 ${quotes.size} 条 · 手动文件数据")
+        QuoteStatusCard("当前状态", if (quotes.isEmpty()) "尚未导入行情快照" else "已导入 ${quotes.size} 条 · 手动文件数据")
         Text("字段格式：code,name,lastPrice,changePercent,asOf,source。首行可为表头；代码为六位数字；涨跌幅可留空。暂不支持字段内含英文逗号的复杂 CSV 引号转义。", color = Color(0xFF9EADBF), fontSize = 10.sp)
         if (quotes.isNotEmpty()) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -123,5 +123,15 @@ private object LocalQuoteImport {
             }
         }
         return result.values.toList()
+    }
+}
+
+@Composable
+private fun QuoteStatusCard(title: String, value: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B)), shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(title, color = Color(0xFF9EADBF), fontSize = 11.sp)
+            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
     }
 }
