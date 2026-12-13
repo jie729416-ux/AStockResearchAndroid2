@@ -155,7 +155,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("历史行情来源与覆盖", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         Text("最新交易日：$latestBarDate · 来源不明记录：$unknownSourceRows", color = Color(0xFFCFD8E3), fontSize = 11.sp)
-                        Text("已登记 Tushare 股票：${manifest.length()} 只 · 未复权记录：$unadjustedRows", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        Text("已登记 Tushare 股票：${manifest.keys().asSequence().count()} 只 · 未复权记录：$unadjustedRows", color = Color(0xFF9EADBF), fontSize = 10.sp)
                         Text("说明：Tushare daily 接口返回未复权日线；CSV 导入记录若没有来源元数据，会显示为来源不明。不同来源或复权口径的数据不宜直接拼接回测。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     }
                 }
