@@ -108,7 +108,11 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
             it.industry.contains(search.trim(),true)||it.concepts.any{tag->tag.contains(search.trim(),true)}
     }
 
-    val shownLeaders=filtered.filter{it in leaders}\n    val shownFollowers=filtered.filter{it in followers}\n    val shownOthers=filtered.filter{it in others}\n\n    LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
+    val shownLeaders=filtered.filter{it in leaders}
+    val shownFollowers=filtered.filter{it in followers}
+    val shownOthers=filtered.filter{it in others}
+
+    LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
         item{
             Text("强势股梯队 · 板块轮动",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
             Text("按统一交易日追踪行业排名变化，并观察领涨与跟涨样本。",color=Color(0xFF9EADBF),fontSize=11.sp)
