@@ -288,6 +288,41 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         prefs.edit().putString("tushare_financial_indicators", merged.toString()).apply()
     }
 
+    fun persistRealtimeQuotes(rows: List<JSONObject>) {
+        val oldQuotes = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val quotes = linkedMapOf<String, JSONObject>()
+        for (i in 0 until oldQuotes.length()) {
+            val o = oldQuotes.getJSONObject(i)
+            quotes[o.optString("code")] = o
+        }
+        rows.forEach { row ->
+            val stockCode = row.optString("code")
+            val close = row.optDouble("close", Double.NaN)
+            val preClose = row.optDouble("pre_close", Double.NaN)
+            if (stockCode.isNotBlank() && !close.isNaN() && close > 0) {
+                val old = quotes[stockCode]
+                val change = if (!preClose.isNaN() && preClose > 0) (close / preClose - 1) * 100 else Double.NaN
+                val out = JSONObject().put("code", stockCode)
+                    .put("name", row.optString("name").ifBlank { old?.optString("name") ?: stockCode })
+                    .put("price", close)
+                    .put("changePercent", if (change.isNaN()) JSONObject.NULL else change)
+                    .put("asOf", row.optString("trade_time").ifBlank { "盘中" })
+                    .put("source", "Tushare Pro rt_k 实时日线")
+                    .put("preClose", if (preClose.isNaN()) JSONObject.NULL else preClose)
+                    .put("high", row.opt("high") ?: JSONObject.NULL)
+                    .put("open", row.opt("open") ?: JSONObject.NULL)
+                    .put("low", row.opt("low") ?: JSONObject.NULL)
+                    .put("volume", row.opt("vol") ?: JSONObject.NULL)
+                    .put("amount", row.opt("amount") ?: JSONObject.NULL)
+                    .put("tradeCount", row.opt("num") ?: JSONObject.NULL)
+                quotes[stockCode] = out
+            }
+        }
+        val a = JSONArray()
+        quotes.values.forEach { a.put(it) }
+        prefs.edit().putString("manual_quotes", a.toString()).apply()
+    }
+
     fun persistBars(stockCode: String, bars: List<TushareDailyBar>) {
         val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
         val map = linkedMapOf<String, JSONObject>()
@@ -426,6 +461,31 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text(if (isLoading) "请求中…" else "获取日线并导入本地") }
         Button(onClick = {
             val encrypted = securePrefs.getString("token_enc", null)
+            if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
+            else if (!code.matches(Regex("\\d{6}"))) message = "请输入六位股票代码。"
+            else {
+                val requestedCode = code
+                isLoading = true; message = "正在请求盘中实时日线…"
+                Thread {
+                    val result = runCatching {
+                        TushareHttpClient.fetchRealtimeDaily(TushareTokenVault.decrypt(encrypted), requestedCode)
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { rows ->
+                            if (rows.isEmpty()) message = "接口请求成功，但当前没有返回盘中实时数据（可能非交易时段）。"
+                            else {
+                                persistRealtimeQuotes(rows)
+                                message = "已更新 ${rows.size} 条盘中实时日线报价。价格时间以接口 trade_time 为准。"
+                            }
+                        }.onFailure { message = "实时日线请求失败：${it.message ?: "未开通权限或网络错误"}" }
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("获取盘中实时日线（需单独开通权限）") }
+
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
             val codes = batchCodes.split(Regex("[,，;；\\s]+")).map { it.trim() }
                 .filter { it.matches(Regex("\\d{6}")) }.distinct()
             if (encrypted.isNullOrBlank()) {
@@ -481,6 +541,6 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         if (message.isNotBlank()) Text(message, color = if (message.startsWith("请求失败") || message.startsWith("保存失败")) Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
         Text("当前接入范围：daily 未复权日线，通常在交易日收盘后入库；成功后自动写入历史日线库，可用于回测，并更新行情快照供预警和风险面板使用。", color = Color(0xFF9EADBF), fontSize = 10.sp)
         Text("权限与合规：非复权日线 120 积分起；全量股票基础信息与单只股票财务指标至少 2000 积分；全市场季度财务指标接口需 5000 积分，公告另需单独权限。服务协议为个人、非商业、不可转让许可；不得分享 Token 或转售/公开分发数据。请在 Tushare 官方账户核对当前权限和协议。", color = Color(0xFFFFB36B), fontSize = 10.sp)
-        Text("注意：本页只在你主动点击时请求数据，不会后台自动刷新；不提供分钟级实时行情。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+        Text("注意：盘中实时日线 rt_k 需单独开通“A股日线RT”权限（官方权限表列示 200 元/月）；分钟级 rt_min 另需“A股分钟RT”权限（官方列示 1000 元/月），本应用不会自动订购。仅在你主动点击时请求，不会后台自动刷新。", color = Color(0xFF9EADBF), fontSize = 10.sp)
     }
 }
