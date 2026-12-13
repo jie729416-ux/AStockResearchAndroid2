@@ -19,8 +19,12 @@ internal class HistoricalBarStore private constructor(context: Context) :
     companion object {
         private const val TABLE = "daily_bars"
         private const val MIGRATED_KEY = "historical_bars_sqlite_migrated"
+        @Volatile private var instance: HistoricalBarStore? = null
 
-        fun from(context: Context): HistoricalBarStore = HistoricalBarStore(context)
+        fun from(context: Context): HistoricalBarStore =
+            instance ?: synchronized(this) {
+                instance ?: HistoricalBarStore(context.applicationContext).also { instance = it }
+            }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
