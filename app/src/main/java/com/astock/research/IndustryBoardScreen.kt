@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class IndustryMasterRow(val code: String, val name: String, val industry: String)
 private data class IndustryBar(val date: String, val close: Double, val volume: Double)
@@ -44,18 +46,26 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
             }
         }.distinctBy { it.code }
     }
-    val bars = remember(refresh) {
-        val array = runCatching { JSONArray(HistoricalBarStore.from(context).readAllJson(prefs)) }.getOrDefault(JSONArray())
-        (0 until array.length()).mapNotNull { i ->
-            val item = array.optJSONObject(i) ?: return@mapNotNull null
-            val code = item.optString("code")
-            val date = item.optString("date")
-            val close = item.optDouble("close", 0.0)
-            val volume = item.optDouble("volume", 0.0)
-            if (code.matches(Regex("\\d{6}")) && date.isNotBlank() && close > 0) code to IndustryBar(date, close, volume) else null
-        }.groupBy { it.first }.mapValues { (_, rows) ->
-            rows.map { it.second }.distinctBy { it.date }.sortedBy { tradingDateKey(it.date) }
+    var bars by remember { mutableStateOf<Map<String, List<IndustryBar>>>(emptyMap()) }
+    var barsLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh, prefs) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val array = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
+                (0 until array.length()).mapNotNull { i ->
+                    val item = array.optJSONObject(i) ?: return@mapNotNull null
+                    val code = item.optString("code")
+                    val date = item.optString("date")
+                    val close = item.optDouble("close", 0.0)
+                    val volume = item.optDouble("volume", 0.0)
+                    if (code.matches(Regex("\\d{6}")) && date.isNotBlank() && close > 0) code to IndustryBar(date, close, volume) else null
+                }.groupBy { it.first }.mapValues { (_, rows) ->
+                    rows.map { it.second }.distinctBy { it.date }.sortedBy { tradingDateKey(it.date) }
+                }
+            }.getOrDefault(emptyMap())
         }
+        bars = loaded
+        barsLoaded = true
     }
     val availableDates = remember(bars) {
         bars.values.flatMap { series -> series.map { it.date } }.distinct().sortedByDescending { tradingDateKey(it) }
@@ -107,7 +117,7 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("证券主数据：${master.size} 只 · 行业分类：${master.map { it.industry }.distinct().size} 类", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("所选交易日行情样本：${stockDays.size} 只 · 行业覆盖：${stats.count { it.samples > 0 }} 类", color = Color(0xFFB7C4D5), fontSize = 11.sp)
+                    Text(if (barsLoaded) "所选交易日行情样本：${stockDays.size} 只 · 行业覆盖：${stats.count { it.samples > 0 }} 类" else "正在后台读取历史日线…", color = Color(0xFFB7C4D5), fontSize = 11.sp)
                     Text("所有纳入统计的股票均有所选日期日线；缺少该日数据的股票不计入样本。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 }
             }
