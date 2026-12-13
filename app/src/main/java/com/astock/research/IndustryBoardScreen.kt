@@ -19,7 +19,9 @@ private data class IndustryDay(val code: String, val name: String, val date: Str
 private data class IndustryStat(
     val industry: String, val members: Int, val samples: Int, val advancers: Int,
     val averageReturn: Double, val averageVolumeRatio: Double, val ma20Samples: Int,
-    val aboveMa20: Int, val dateRange: String, val leaders: List<Pair<String, Double>>
+    val aboveMa20: Int, val latestDate: String, val sameDateSamples: Int,
+    val sameDateAdvancers: Int, val sameDateAverageReturn: Double,
+    val dateRange: String, val leaders: List<Pair<String, Double>>
 )
 
 @Composable
@@ -73,6 +75,8 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
             val codes = group.map { it.code }.toSet()
             val rows = stockDays.filter { it.code in codes }
             val dates = rows.map { it.date }.distinct().sorted()
+            val latestDate = dates.lastOrNull().orEmpty()
+            val sameDateRows = rows.filter { it.date == latestDate }
             val returns = rows.map { it.code to it.change }
             val volumeRatios = rows.map { it.volumeRatio }.filter { it > 0 }
             val ma20Rows = rows.filter { it.aboveMa20 != null }
@@ -81,6 +85,8 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
                 rows.map { it.change }.average().takeIf { it.isFinite() } ?: 0.0,
                 volumeRatios.average().takeIf { volumeRatios.isNotEmpty() && it.isFinite() } ?: 0.0,
                 ma20Rows.size, ma20Rows.count { it.aboveMa20 == true },
+                latestDate, sameDateRows.size, sameDateRows.count { it.change > 0 },
+                sameDateRows.map { it.change }.average().takeIf { it.isFinite() } ?: 0.0,
                 when (dates.size) { 0 -> "无行情日期"; 1 -> dates.first(); else -> "${dates.first()} ~ ${dates.last()}" },
                 returns.sortedByDescending { it.second }.take(3)
             )
@@ -118,6 +124,7 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
                     Text(stat.industry, color = Color(0xFF55C2A5), fontWeight = FontWeight.Bold)
                     Text("证券成员 ${stat.members} 只 · 行情样本 ${stat.samples} 只 · 上涨 ${stat.advancers} 只", color = Color.White, fontSize = 11.sp)
                     Text("样本平均涨跌：${if (stat.samples > 0) "%+.2f".format(stat.averageReturn) else "暂无"}% · 平均量能：${if (stat.averageVolumeRatio > 0) "%.2f".format(stat.averageVolumeRatio) + "倍" else "暂无"}", color = Color(0xFFB7C4D5), fontSize = 11.sp)
+                    Text("同日样本（${stat.latestDate.ifBlank { "暂无" }}）：${stat.sameDateSamples} 只 · 上涨 ${stat.sameDateAdvancers} 只 · 平均涨跌 ${if (stat.sameDateSamples > 0) "%+.2f".format(stat.sameDateAverageReturn) else "暂无"}%", color = Color(0xFF55C2A5), fontSize = 11.sp)
                     Text("MA20有效样本：${stat.ma20Samples} 只 · 站上MA20：${stat.aboveMa20} 只", color = Color(0xFFB7C4D5), fontSize = 11.sp)
                     Text("行情日期范围：${stat.dateRange}", color = Color(0xFF9EADBF), fontSize = 9.sp)
                     if (stat.leaders.isNotEmpty()) {
