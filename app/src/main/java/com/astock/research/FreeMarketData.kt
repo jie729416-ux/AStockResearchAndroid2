@@ -45,6 +45,35 @@ internal data class FreeDailyBar(
 
 /** Public Eastmoney history endpoint; it is not a guaranteed official open API. */
 internal object FreeEastMoneyClient {
+    private fun fetchListPage(query: String): JSONObject {
+        var lastError: Exception? = null
+        for (host in listOf("82.push2.eastmoney.com", "push2.eastmoney.com")) {
+            val connection = (URL("https://$host/api/qt/clist/get?$query")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 12000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                setRequestProperty("Referer", "https://quote.eastmoney.com/")
+                setRequestProperty("Accept", "application/json,text/plain,*/*")
+            }
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) throw IllegalStateException("HTTP $status")
+                val root = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                val rc = root.optInt("rc", -1)
+                if (rc != 0) throw IllegalStateException("接口返回 rc=$rc")
+                if (root.optJSONObject("data") == null) throw IllegalStateException("响应缺少 data")
+                return root
+            } catch (e: Exception) {
+                lastError = IllegalStateException("$host：" + (e.message ?: e.javaClass.simpleName), e)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("证券列表主备地址均失败：" + (lastError?.message ?: "未知网络错误"), lastError)
+    }
+
     fun fetchAllAShares(): List<Pair<String, String>> {
         val fs = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048"
         val output = linkedMapOf<String, String>()
@@ -60,34 +89,17 @@ internal object FreeEastMoneyClient {
             val query = params.entries.joinToString("&") {
                 URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
             }
-            val connection = (URL("https://push2.eastmoney.com/api/qt/clist/get?$query")
-                .openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 12000
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-                setRequestProperty("Referer", "https://quote.eastmoney.com/")
-                setRequestProperty("Accept", "application/json,text/plain,*/*")
+            val root = fetchListPage(query)
+            val data = root.optJSONObject("data") ?: throw IllegalStateException("证券列表未返回 data")
+            expected = data.optInt("total", 0)
+            val diff = data.optJSONArray("diff") ?: JSONArray()
+            for (i in 0 until diff.length()) {
+                val row = diff.optJSONObject(i) ?: continue
+                val code = row.optString("f12")
+                val name = row.optString("f14")
+                if (code.matches(Regex("\\d{6}")) && name.isNotBlank()) output[code] = name
             }
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) throw IllegalStateException("证券列表 HTTP $status")
-                val root = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                val rc = root.optInt("rc", -1)
-                if (rc != 0) throw IllegalStateException("证券列表接口返回异常 rc=$rc")
-                val data = root.optJSONObject("data") ?: throw IllegalStateException("证券列表未返回 data")
-                expected = data.optInt("total", 0)
-                val diff = data.optJSONArray("diff") ?: JSONArray()
-                for (i in 0 until diff.length()) {
-                    val row = diff.optJSONObject(i) ?: continue
-                    val code = row.optString("f12")
-                    val name = row.optString("f14")
-                    if (code.matches(Regex("\\d{6}")) && name.isNotBlank()) output[code] = name
-                }
-                if (diff.length() == 0 || output.size >= expected) break
-            } finally {
-                connection.disconnect()
-            }
+            if (diff.length() == 0 || output.size >= expected) break
             page++
             if (page <= 200) Thread.sleep(600)
         }
