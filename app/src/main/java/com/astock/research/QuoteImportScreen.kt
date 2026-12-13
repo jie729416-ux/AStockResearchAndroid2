@@ -108,8 +108,10 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
 private object LocalQuoteImport {
     fun parse(raw: String): List<ImportedQuote> {
         val result = linkedMapOf<String, ImportedQuote>()
-        raw.lineSequence().drop(1).forEach { line ->
-            val p = line.trim().removePrefix("\\uFEFF").split(",")
+        raw.lineSequence().forEach { line ->
+            val cleaned = line.trim().removePrefix("\uFEFF")
+            if (cleaned.isBlank() || cleaned.startsWith("code,", ignoreCase = true)) return@forEach
+            val p = cleaned.split(",")
             if (p.size >= 3) {
                 val code = p[0].trim()
                 val name = p[1].trim()
