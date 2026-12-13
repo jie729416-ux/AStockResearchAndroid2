@@ -254,6 +254,7 @@ private fun ResearchApp() {
                 "估值" -> DcfValuationScreen(prefs)
                 "回测" -> BacktestScreen(prefs)
                 "报告导出" -> ResearchReportScreen(prefs)
+                "公告中心" -> AnnouncementsScreen(prefs)
                 "Tushare接入" -> TushareDataScreen(prefs) { imported ->
                     val importedCodes = imported.map { it.code }.toSet()
                     val staticCodes = stocks.map { it.code }.toSet()
