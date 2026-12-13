@@ -185,7 +185,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "组合", "交易记录", "预警", "风控", "笔记", "备份", "数据源", "行情")
+    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "组合", "交易记录", "收益分析", "预警", "风控", "笔记", "备份", "数据源", "行情")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -254,6 +254,7 @@ private fun ResearchApp() {
                 })
                 "组合" -> PortfolioScreen(prefs)
                 "交易记录" -> TradeJournalScreen(prefs)
+                "收益分析" -> LedgerAnalyticsScreen(prefs)
                 "自选" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(allStocks.filter { watch.contains(it.code) }) { stock ->
                         StockCard(stock, true, { current = stock; page = "研究" }, {
