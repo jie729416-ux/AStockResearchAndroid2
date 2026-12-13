@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -67,21 +69,24 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
     var count by remember { mutableStateOf("120") }
     var refresh by remember { mutableIntStateOf(0) }
     var selectedIndex by remember { mutableIntStateOf(-1) }
-    val raw=remember(refresh){HistoricalBarStore.from(context).readAllJson(prefs)}
-    val all=remember(raw,refresh) {
-        runCatching {
-            val a=JSONArray(raw)
-            (0 until a.length()).mapNotNull { i ->
-                val o=a.getJSONObject(i)
-                val b=KBar(o.optString("code"),o.optString("date"),o.optDouble("open",Double.NaN),
-                    o.optDouble("high",Double.NaN),o.optDouble("low",Double.NaN),o.optDouble("close",Double.NaN),o.optDouble("volume",0.0))
-                if(b.code.matches(Regex("\\d{6}")) && b.date.isNotBlank() &&
-                    listOf(b.open,b.high,b.low,b.close).all{it.isFinite()&&it>0} &&
-                    b.high>=max(b.open,b.close)&&b.low<=min(b.open,b.close)) b else null
-            }
-        }.getOrDefault(emptyList())
+    var source by remember(code) { mutableStateOf<List<KBar>>(emptyList()) }
+    LaunchedEffect(code, refresh) {
+        val requestedCode = code.trim()
+        source = withContext(Dispatchers.IO) {
+            runCatching {
+                val a = JSONArray(HistoricalBarStore.from(context).readCodeJson(requestedCode, prefs))
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.getJSONObject(i)
+                    val b = KBar(o.optString("code"), o.optString("date"), o.optDouble("open", Double.NaN),
+                        o.optDouble("high", Double.NaN), o.optDouble("low", Double.NaN), o.optDouble("close", Double.NaN),
+                        o.optDouble("volume", 0.0))
+                    if (b.code.matches(Regex("\\d{6}")) && b.date.isNotBlank() &&
+                        listOf(b.open, b.high, b.low, b.close).all { it.isFinite() && it > 0 } &&
+                        b.high >= max(b.open, b.close) && b.low <= min(b.open, b.close)) b else null
+                }
+            }.getOrDefault(emptyList())
+        }
     }
-    val source=all.filter{it.code==code.trim()}
     val bars=remember(source,period,count) {
         val n=count.toIntOrNull()?.coerceIn(20,500)?:120
         aggregateBars(source,period).takeLast(n)
