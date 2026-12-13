@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +65,9 @@ private fun parseSnapshotTime(value: String): Long? {
 
 @Composable
 internal fun DataQualityScreen(prefs: SharedPreferences) {
+     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
-    val raw = prefs.getString("historical_bars", "[]") ?: "[]"
+    val raw = HistoricalBarStore.from(context).readAllJson(prefs)
     val manifestRaw = prefs.getString("daily_data_manifest", "{}") ?: "{}"
     val snapshotRaw = prefs.getString("manual_quotes", "[]") ?: "[]"
     val bars = remember(raw, refreshKey) {
