@@ -63,7 +63,7 @@ internal fun QuoteImportScreen(prefs: SharedPreferences) {
     }
     val templateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching {
-            val template = "code,name,lastPrice,changePercent,asOf,source\\n600000,浦发银行,8.52,0.65,2026-12-13 15:00,来源名称\\n"
+            val template = "code,name,lastPrice,changePercent,asOf,source\n600000,浦发银行,8.52,0.65,2026-12-13 15:00,来源名称\n"
             context.contentResolver.openOutputStream(uri)?.use { it.write(template.toByteArray(Charsets.UTF_8)) } ?: error("无法写入模板文件")
             message = "CSV 模板已导出。请替换示例数据后再导入。"
         }.onFailure { message = "模板导出失败：${it.message ?: "未知错误"}" }
@@ -117,7 +117,7 @@ private object LocalQuoteImport {
                 val name = p[1].trim()
                 val price = p[2].trim().toDoubleOrNull()
                 val change = p.getOrNull(3)?.trim()?.takeIf { it.isNotBlank() }?.toDoubleOrNull()
-                if (code.matches(Regex("\\\\d{6}")) && name.isNotBlank() && price != null && price > 0) {
+                if (code.matches(Regex("\\d{6}")) && name.isNotBlank() && price != null && price > 0) {
                     result[code] = ImportedQuote(code, name, price, change, p.getOrNull(4)?.trim().orEmpty(), p.getOrNull(5)?.trim().orEmpty())
                 }
             }
