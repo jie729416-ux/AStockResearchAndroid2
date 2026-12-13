@@ -125,7 +125,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
         val a = JSONArray()
         next.forEach { b ->
             a.put(JSONObject().put("code", b.code).put("date", b.date).put("open", b.open)
-                .put("high", b.high) .put("low", b.low).put("close", b.close).put("volume", b.volume)
+                .put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
                 .put("source", b.source).put("adjustment", b.adjustment))
         }
         prefs.edit().putString("historical_bars", a.toString()).apply()
@@ -163,7 +163,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("历史行情与策略回测", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                Text("导入日线 CSV · 双均线交叉策略 · 下一交易日开盘执行", color = Color(0xFF9EADBF), fontSize = 11.sp)
+                Text("导入日线 CSV · 双均线交叉策略 · 下一交易日开盘执行 · 校验复权口径", color = Color(0xFF9EADBF), fontSize = 11.sp)
                 Button(onClick = { importLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("导入历史日线 CSV") }
                 OutlinedButton(onClick = { templateLauncher.launch("A股历史日线模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出日线 CSV 模板") }
                 OutlinedButton(onClick = { persist(emptyList()); result = null; message = "已清空本地历史日线数据。" }, modifier = Modifier.fillMaxWidth()) { Text("清空历史日线") }
@@ -224,7 +224,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     if (r.openShares > 0) Text("期末仍持仓；区间收益含未实现盈亏，但胜率/盈利因子仅统计已完成交易。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     Text("样本日数：${r.bars}；最大回撤按每日收盘权益相对历史峰值计算；年化按 252 个交易日近似，未校正缺失交易日。", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 }
-                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点，并分别估算两项成本。未计印花税、过户费、分红、复权、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点，并分别估算两项成本。回测前会检查数据复权口径；混合复权口径禁止运行，未知口径需人工确认。仍未计印花税、过户费、分红、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
             }
         }
     }
