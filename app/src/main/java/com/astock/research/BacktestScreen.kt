@@ -18,6 +18,7 @@ import org.json.JSONObject
 import java.util.Locale
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 private data class HistoricalBar(
     val code: String, val date: String, val open: Double, val high: Double,
@@ -134,7 +135,7 @@ private fun calculateWalkForward(
         start = end
     }
     val totalTrades = folds.sumOf { it.result.completedTrades }
-    val totalWins = folds.sumOf { (it.result.winRatePct * it.result.completedTrades / 100.0).toInt() }
+    val totalWins = folds.sumOf { (it.result.winRatePct * it.result.completedTrades / 100.0).roundToInt() }
     val netProfit = folds.sumOf { it.result.netProfit }
     val netLoss = folds.sumOf { it.result.netLoss }
     val compounded = folds.fold(1.0) { acc, fold -> acc * (1.0 + fold.result.returnPct / 100.0) }
@@ -215,7 +216,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                 OutlinedButton(onClick = { persist(emptyList()); result = null; message = "已清空本地历史日线数据。" }, modifier = Modifier.fillMaxWidth()) { Text("清空历史日线") }
                 if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
                 Text("本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
+                OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null; walkForwardResult = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
                 Text("该股票有效日线：${selectedBars.size} 条 · 已剔除重复日期 ${selectedBarsRaw.size - selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 Text("数据来源：${if (sourceLabels.isEmpty()) "来源未知" else sourceLabels.joinToString("、")} · 复权口径：${if (adjustmentLabels.isEmpty()) "未知" else adjustmentLabels.joinToString("、")}", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 if (hasMixedAdjustment) Text("禁止回测：该股票同时包含不同复权口径（${adjustmentLabels.joinToString("、")}），请清理并统一数据后再运行。", color = Color(0xFFFF8B80), fontSize = 11.sp)
@@ -228,15 +229,16 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                 }
                 if (sourceLabels.size > 1) Text("提示：数据来自多个来源，请确认价格定义、交易日历和复权口径一致。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    BacktestField("短均线周期", shortPeriod, { shortPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
-                    BacktestField("长均线周期", longPeriod, { longPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    BacktestField("短均线周期", shortPeriod, { shortPeriod = it.filter(Char::isDigit); result = null; walkForwardResult = null }, Modifier.weight(1f))
+                    BacktestField("长均线周期", longPeriod, { longPeriod = it.filter(Char::isDigit); result = null; walkForwardResult = null }, Modifier.weight(1f))
                 }
-                BacktestField("初始资金（元）", initialCash, { initialCash = it.filter { c -> c.isDigit() || c == '.' } })
+                BacktestField("初始资金（元）", initialCash, { initialCash = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null })
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    BacktestField("佣金（基点）", commissionBps, { commissionBps = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f))
-                    BacktestField("滑点（基点）", slippageBps, { slippageBps = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f))
+                    BacktestField("佣金（基点）", commissionBps, { commissionBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
+                    BacktestField("滑点（基点）", slippageBps, { slippageBps = it.filter { c -> c.isDigit() || c == '.' }; result = null; walkForwardResult = null }, Modifier.weight(1f))
                 }
                 Button(onClick = {
+                    walkForwardResult = null
                     val s = shortPeriod.toIntOrNull() ?: 0
                     val l = longPeriod.toIntOrNull() ?: 0
                     val cash = initialCash.toDoubleOrNull() ?: 0.0
@@ -253,6 +255,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
                 OutlinedButton(onClick = {
+                    result = null
                     val s = shortPeriod.toIntOrNull() ?: 0
                     val l = longPeriod.toIntOrNull() ?: 0
                     val cash = initialCash.toDoubleOrNull() ?: 0.0
