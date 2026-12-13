@@ -27,7 +27,7 @@ private data class HistoricalImportResult(val bars: List<HistoricalBar>, val ski
 private data class BacktestResult(
     val finalEquity: Double, val returnPct: Double, val annualizedPct: Double,
     val maxDrawdownPct: Double, val completedTrades: Int, val openShares: Long,
-    val feeTotal: Double, val bars: Int
+    val feeTotal: Double, val bars: Int, val winRatePct: Double, val profitFactor: Double?, val grossProfit: Double, val grossLoss: Double
 )
 
 private fun calculateSmaBacktest(
@@ -43,6 +43,10 @@ private fun calculateSmaBacktest(
     var shares = 0L
     var completed = 0
     var fees = 0.0
+    var entryCost = 0.0
+    var grossProfit = 0.0
+    var grossLoss = 0.0
+    var wins = 0
     var peak = initialCash
     var maxDrawdown = 0.0
 
@@ -65,6 +69,7 @@ private fun calculateSmaBacktest(
                     cash -= notional + fee
                     shares = buyShares
                     fees += fee
+                    entryCost = notional + fee
                 }
             } else if (shares > 0 && previousShort >= previousLong && currentShort < currentLong) {
                 val executionPrice = executionOpen * (1 - slippage)
@@ -72,7 +77,10 @@ private fun calculateSmaBacktest(
                 val fee = notional * commission
                 cash += notional - fee
                 fees += fee
+                val tradePnl = (notional - fee) - entryCost
+                if (tradePnl > 0) { grossProfit += tradePnl; wins++ } else if (tradePnl < 0) { grossLoss += -tradePnl }
                 shares = 0
+                entryCost = 0.0
                 completed++
             }
         }
@@ -83,7 +91,7 @@ private fun calculateSmaBacktest(
     val finalEquity = cash + shares * bars.last().close
     val returnPct = (finalEquity / initialCash - 1) * 100
     val annualized = if (bars.size > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (bars.size - 1)) - 1) * 100 else -100.0
-    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, bars.size)
+    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, bars.size, if (completed > 0) wins * 100.0 / completed else 0.0, if (grossLoss > 0) grossProfit / grossLoss else null, grossProfit, grossLoss)
 }
 
 @Composable
@@ -176,7 +184,11 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     BacktestMetric("最大回撤", r.maxDrawdownPct, true)
                     BacktestMetric("已完成交易次数", r.completedTrades.toDouble(), false, false, true)
                     BacktestMetric("累计佣金", r.feeTotal, false)
+                    BacktestMetric("已完成交易胜率", r.winRatePct, true)
+                    Text("盈利因子：" + (r.profitFactor?.let { fmtBt(it) } ?: "无亏损交易或无完整交易") + " · 毛盈利 ¥" + fmtBt(r.grossProfit) + " · 毛亏损 ¥" + fmtBt(r.grossLoss), color = Color(0xFF9EADBF), fontSize = 10.sp)
                     BacktestMetric("期末持股", r.openShares.toDouble(), false, false, true)
+                    if (r.completedTrades == 0) Text("当前样本没有完成买卖闭环，胜率和盈利因子不可用。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                    if (r.openShares > 0) Text("期末仍持仓；区间收益含未实现盈亏，但胜率/盈利因子仅统计已完成交易。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     Text("样本日数：${r.bars}；年化按 252 个交易日近似。", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 }
                 Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点。未计印花税、过户费、分红、复权、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
