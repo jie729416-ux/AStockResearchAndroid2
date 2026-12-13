@@ -61,6 +61,9 @@ private fun ResearchApp() {
     } ?: emptyList()) }
     val allStocks = stocks + customStocks
     var showAddStock by remember { mutableStateOf(false) }
+    var showImportStocks by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importMessage by remember { mutableStateOf("") }
     var newCode by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newSector by remember { mutableStateOf("") }
@@ -112,7 +115,7 @@ private fun ResearchApp() {
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(if (page == "选股") "条件选股 · ${results.size} 只符合" else "股票库 · ${allStocks.size} 只", color = Muted, fontSize = 12.sp)
-                        TextButton(onClick = { showAddStock = true }) { Text("＋ 添加股票", color = Accent) }
+                        Row { TextButton(onClick = { showImportStocks = true }) { Text("批量导入", color = Accent) }; TextButton(onClick = { showAddStock = true }) { Text("＋ 添加", color = Accent) } }
                     }
                     OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("输入股票代码或名称") }, singleLine = true)
                     if (page == "选股") {
@@ -179,6 +182,38 @@ private fun ResearchApp() {
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
                 }
+            }
+            if (showImportStocks) {
+                AlertDialog(
+                    onDismissRequest = { showImportStocks = false },
+                    title = { Text("批量导入股票") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("每行一只，格式：代码,名称,行业。例：600000,浦发银行,银行", color = Muted, fontSize = 12.sp)
+                            OutlinedTextField(importText, { importText = it }, modifier = Modifier.fillMaxWidth().height(180.dp), label = { Text("粘贴多行股票资料") })
+                            if (importMessage.isNotBlank()) Text(importMessage, color = Accent, fontSize = 12.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val existing = (stocks + customStocks).map { it.code }.toMutableSet()
+                            val parsed = importText.lines().mapNotNull { line ->
+                                val parts = line.trim().split(",")
+                                if (parts.size >= 2 && parts[0].trim().matches(Regex("\\d{6}")) &&
+                                    parts[1].trim().isNotBlank() && existing.add(parts[0].trim())) {
+                                    Stock(parts[0].trim(), parts[1].trim(), parts.getOrNull(2)?.trim().orEmpty().ifBlank { "未分类" }, "批量导入的自定义股票")
+                                } else null
+                            }
+                            if (parsed.isNotEmpty()) {
+                                customStocks = customStocks + parsed
+                                prefs.edit().putStringSet("custom_stocks", customStocks.map { "${it.code}\\t${it.name}\\t${it.sector}" }.toSet()).apply()
+                                importMessage = "成功导入 ${parsed.size} 只；重复或格式不正确的行已跳过。"
+                                importText = ""
+                            } else importMessage = "没有可导入的记录，请检查格式及六位代码。"
+                        }) { Text("导入") }
+                    },
+                    dismissButton = { TextButton(onClick = { showImportStocks = false; importMessage = "" }) { Text("关闭") } }
+                )
             }
             if (showAddStock) {
                 AlertDialog(
