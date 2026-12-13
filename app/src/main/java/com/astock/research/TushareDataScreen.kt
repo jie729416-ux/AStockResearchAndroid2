@@ -218,8 +218,8 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     fun persistFinancialIndicators(stockCode: String, rows: List<JSONObject>) {
         val old = runCatching { JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]") }.getOrDefault(JSONArray())
         val map = linkedMapOf<String, JSONObject>()
-        for (i in 0 until old.length()) { val o = old.getJSONObject(i); map["\${o.optString("code")}-\${o.optString("end_date")}"] = o }
-        rows.forEach { map["$stockCode-\${it.optString("end_date")}"] = it }
+        for (i in 0 until old.length()) { val o = old.getJSONObject(i); map["${o.optString("code")}-${o.optString("end_date")}"] = o }
+        rows.forEach { map["$stockCode-${it.optString("end_date")}"] = it }
         val merged = JSONArray()
         map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("end_date") }).forEach { merged.put(it) }
         prefs.edit().putString("tushare_financial_indicators", merged.toString()).apply()
