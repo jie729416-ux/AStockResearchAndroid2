@@ -45,15 +45,15 @@ private fun reviewData(prefs:SharedPreferences):List<SectorDay>{
   item{
    if(latest.isEmpty())Text("暂无可用复盘数据。请先导入多只股票至少21个交易日的有效日线，并维护股票行业分类。",color=Color(0xFFFFB36B),fontSize=12.sp)
    else{
-    Text("复盘日期：$latestDate · 有效板块：\${latest.size}",color=Color(0xFF9EADBF),fontSize=11.sp)
+    Text("复盘日期：$latestDate · 有效板块：${latest.size}",color=Color(0xFF9EADBF),fontSize=11.sp)
     Text("今日主线候选",color=Color.White,fontWeight=FontWeight.Bold)
     latest.take(3).forEachIndexed{idx,s->
      val old=previous[s.sector];val trend=when{old==null->"新进入样本";s.score>old.score+5->"强度上升";s.score<old.score-5->"强度回落";else->"强度持平"}
      Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF1B293B))){Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-      Text("\${idx+1}. \${s.sector} · \${"%.1f".format(s.score)}分",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)
-      Text("样本 \${s.count}只 · 上涨 \${s.adv}只 · 平均涨跌 \${"%+.2f".format(s.avgReturn)}% · 量能 \${"%.2f".format(s.volumeRatio)}倍",color=Color.White,fontSize=11.sp)
-      Text("趋势：$trend · 站上MA20 \${s.above}只",color=Color(0xFF9EADBF),fontSize=10.sp)
-      Text("板块强势股："+s.leaders.joinToString("、"){"\${it.first} (\${"%+.2f".format(it.second)}%)"},color=Color(0xFFB7C4D5),fontSize=10.sp)
+      Text("${idx+1}. ${s.sector} · ${"%.1f".format(s.score)}分",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)
+      Text("样本 ${s.count}只 · 上涨 ${s.adv}只 · 平均涨跌 ${"%+.2f".format(s.avgReturn)}% · 量能 ${"%.2f".format(s.volumeRatio)}倍",color=Color.White,fontSize=11.sp)
+      Text("趋势：$trend · 站上MA20 ${s.above}只",color=Color(0xFF9EADBF),fontSize=10.sp)
+      Text("板块强势股："+s.leaders.joinToString("、"){"${it.first} (${"%+.2f".format(it.second)}%)"},color=Color(0xFFB7C4D5),fontSize=10.sp)
      }}
     }
    }
@@ -61,8 +61,8 @@ private fun reviewData(prefs:SharedPreferences):List<SectorDay>{
   item{Text("板块强度排名",color=Color.White,fontWeight=FontWeight.Bold)
    latest.forEachIndexed{idx,s->val old=previous[s.sector];val state=when{old==null->"新样本";s.score>old.score+5->"增强";s.score<old.score-5->"转弱";else->"平稳"}
     Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.SpaceBetween){
-     Column(Modifier.weight(1f)){Text("\${idx+1}. \${s.sector}",color=Color.White,fontSize=12.sp);Text("$state · \${s.count}只样本",color=Color(0xFF9EADBF),fontSize=10.sp)}
-     Column{Text("\${"%.1f".format(s.score)}分",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold,fontSize=12.sp);Text("\${"%+.2f".format(s.avgReturn)}%",color=Color.White,fontSize=10.sp)}
+     Column(Modifier.weight(1f)){Text("${idx+1}. ${s.sector}",color=Color.White,fontSize=12.sp);Text("$state · ${s.count}只样本",color=Color(0xFF9EADBF),fontSize=10.sp)}
+     Column{Text("${"%.1f".format(s.score)}分",color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold,fontSize=12.sp);Text("${"%+.2f".format(s.avgReturn)}%",color=Color.White,fontSize=10.sp)}
     };Divider(color=Color(0xFF34445A))
    }
   }
