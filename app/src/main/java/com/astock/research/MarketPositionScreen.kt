@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -14,8 +15,8 @@ import org.json.JSONArray
 
 private data class MBar(val code:String,val date:String,val close:Double,val volume:Double)
 private data class MState(val date:String,val stocks:Int,val advancing:Int,val declining:Int,val aboveMa20:Int,val volumeRatio:Double,val score:Int,val label:String,val suggested:Int,val reasons:List<String>)
-private fun calculateMarketState(prefs:SharedPreferences):MState?=runCatching{
- val a=JSONArray(prefs.getString("historical_bars","[]")?:"[]")
+private fun calculateMarketState(prefs:SharedPreferences, historicalBarsJson:String):MState?=runCatching{
+ val a=JSONArray(historicalBarsJson)
  val grouped=(0 until a.length()).mapNotNull{i->val o=a.getJSONObject(i);val b=MBar(o.optString("code"),o.optString("date"),o.optDouble("close"),o.optDouble("volume"));if(b.code.matches(Regex("\\d{6}"))&&b.close>0&&b.volume>=0)b else null}
   .groupBy{it.code}.mapValues{it.value.distinctBy{b->b.date}.sortedBy{b->b.date}}
  val eligible=grouped.values.filter{it.size>=21}
@@ -42,8 +43,10 @@ private fun calculateMarketState(prefs:SharedPreferences):MState?=runCatching{
 
 @Composable
 internal fun MarketPositionScreen(prefs:SharedPreferences){
+ val context=LocalContext.current
  var refresh by remember{mutableIntStateOf(0)}
- val state=remember(refresh){calculateMarketState(prefs)}
+ val historyJson=HistoricalBarStore.from(context).readAllJson(prefs)
+ val state=remember(refresh,historyJson){calculateMarketState(prefs,historyJson)}
  LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(10.dp)){
   item{
    Text("市场仓位决策",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
