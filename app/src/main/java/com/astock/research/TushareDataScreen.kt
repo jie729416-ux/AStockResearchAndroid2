@@ -335,12 +335,13 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             val quotes = linkedMapOf<String, JSONObject>()
             for (i in 0 until oldQuotes.length()) { val o = oldQuotes.getJSONObject(i); quotes[o.optString("code")] = o }
             val oldQuote = quotes[stockCode]
+            val frequency = latest.optString("frequency")
             quotes[stockCode] = JSONObject().put("code", stockCode)
                 .put("name", oldQuote?.optString("name")?.ifBlank { stockCode } ?: stockCode)
                 .put("price", latest.optDouble("close"))
                 .put("changePercent", oldQuote?.opt("changePercent") ?: JSONObject.NULL)
                 .put("asOf", latest.optString("time"))
-                .put("source", "Tushare Pro rt_min ${latest.optString("frequency")}")
+                .put("source", "Tushare Pro rt_min $frequency")
             val q = JSONArray()
             quotes.values.forEach { q.put(it) }
             prefs.edit().putString("manual_quotes", q.toString()).apply()
