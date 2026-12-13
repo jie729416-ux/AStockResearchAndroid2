@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,6 +64,7 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
     var period by remember { mutableStateOf("日K") }
     var count by remember { mutableStateOf("120") }
     var refresh by remember { mutableIntStateOf(0) }
+    var selectedIndex by remember { mutableIntStateOf(-1) }
     val raw=prefs.getString("historical_bars","[]")?:"[]"
     val all=remember(raw,refresh) {
         runCatching {
@@ -103,15 +106,33 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
             Triple(k,d,3*k-2*d)
         }
     }
-    fun rsi(periodN:Int):List<Double?> = closes.indices.map { i ->
-        if(i<periodN) null else {
-            val changes=(i-periodN+1..i).map{closes[it]-closes[it-1]}
-            val gains=changes.filter{it>0}.sum()/periodN
-            val losses=-changes.filter{it<0}.sum()/periodN
-            if(losses==0.0) 100.0 else 100.0-100.0/(1+gains/losses)
+    fun rsi(periodN:Int):List<Double?> {
+        if (closes.size <= periodN) return List(closes.size) { null }
+        val out = MutableList<Double?>(closes.size) { null }
+        var avgGain = 0.0
+        var avgLoss = 0.0
+        for (i in 1..periodN) {
+            val delta = closes[i] - closes[i - 1]
+            if (delta > 0) avgGain += delta else avgLoss -= delta
         }
+        avgGain /= periodN
+        avgLoss /= periodN
+        fun value(): Double = if (avgLoss <= 0.0) 100.0 else 100.0 - 100.0 / (1.0 + avgGain / avgLoss)
+        out[periodN] = value()
+        for (i in periodN + 1 until closes.size) {
+            val delta = closes[i] - closes[i - 1]
+            val gain = max(delta, 0.0)
+            val loss = max(-delta, 0.0)
+            avgGain = (avgGain * (periodN - 1) + gain) / periodN
+            avgLoss = (avgLoss * (periodN - 1) + loss) / periodN
+            out[i] = value()
+        }
+        return out
     }
     val rsi6=rsi(6); val rsi12=rsi(12); val rsi24=rsi(24)
+    LaunchedEffect(bars) { selectedIndex = bars.lastIndex }
+    val activeIndex = selectedIndex.coerceIn(0, (bars.size - 1).coerceAtLeast(0))
+    val selectedBar = bars.getOrNull(activeIndex)
     val latest=bars.lastOrNull()
     val previous=bars.getOrNull(bars.lastIndex-1)
     val change=if(latest!=null&&previous!=null&&previous.close!=0.0)(latest.close/previous.close-1)*100 else null
@@ -133,6 +154,10 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
                     listOf("60","120","250").forEach{n->FilterChip(selected=count==n,onClick={count=n},label={Text(n+"根")})}
                 }
                 if(latest!=null) {
+                    selectedBar?.let { b ->
+                        Text("${b.date}  开 ${String.format(Locale.CHINA, "%.2f", b.open)}  高 ${String.format(Locale.CHINA, "%.2f", b.high)}  低 ${String.format(Locale.CHINA, "%.2f", b.low)}  收 ${String.format(Locale.CHINA, "%.2f", b.close)}  量 ${String.format(Locale.CHINA, "%.0f", b.volume)}手",
+                            color=Color(0xFFB7C4D5),fontSize=10.sp)
+                    }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                         Column {
                             Text(String.format(Locale.CHINA,"%.2f",latest.close),color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
@@ -155,9 +180,9 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Legend("MA5",Color(0xFFFFD166)); Legend("MA10",Color(0xFF4CC9F0)); Legend("MA20",Color(0xFFC084FC)); Legend("MA60",Color(0xFF55C2A5))
                     }
-                    CandleChart(bars,ma5,ma10,ma20,ma60,bollUp,bollLow)
+                    CandleChart(bars,ma5,ma10,ma20,ma60,bollUp,bollLow,activeIndex) { selectedIndex = it }
                     Text("VOL 成交量",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp)
-                    IndicatorPlot(listOf(bars.map{it.volume}),listOf(Color(0xFF4CC9F0)),"成交量（股）")
+                    VolumePlot(bars, activeIndex)
                     Text("MACD（12,26,9）",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp)
                     IndicatorPlot(listOf(dif,dea,macd),listOf(Color(0xFFFFD166),Color(0xFF4CC9F0),Color(0xFF55C2A5)),"DIF / DEA / MACD")
                     Text("KDJ（9,3,3）",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp)
@@ -182,9 +207,18 @@ private fun Legend(label:String,color:Color) {
 }
 
 @Composable
-private fun CandleChart(bars:List<KPoint>,ma5:List<Double?>,ma10:List<Double?>,ma20:List<Double?>,ma60:List<Double?>,upper:List<Double?>,lower:List<Double?>) {
+private fun CandleChart(bars:List<KPoint>,ma5:List<Double?>,ma10:List<Double?>,ma20:List<Double?>,ma60:List<Double?>,upper:List<Double?>,lower:List<Double?>,selectedIndex:Int,onSelectedIndex:(Int)->Unit) {
     val up=Color(0xFFFF5B62); val down=Color(0xFF27C58B)
-    Canvas(Modifier.fillMaxWidth().height(255.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(255.dp).pointerInput(bars) {
+        detectTapGestures { tap ->
+            if (bars.isNotEmpty()) {
+                val left = 8f
+                val usable = (size.width - 16f).coerceAtLeast(1f)
+                val ratio = ((tap.x - left) / usable).coerceIn(0f, 0.999999f)
+                onSelectedIndex((ratio * bars.size).toInt().coerceIn(0, bars.lastIndex))
+            }
+        }
+    }) {
         val left=8f; val right=size.width-8f; val top=8f; val bottom=size.height-12f
         val highs=bars.map{it.high}+upper.filterNotNull()+lower.filterNotNull()
         val lows=bars.map{it.low}+upper.filterNotNull()+lower.filterNotNull()
@@ -206,7 +240,40 @@ private fun CandleChart(bars:List<KPoint>,ma5:List<Double?>,ma10:List<Double?>,m
         }
         line(upper,Color(0xFF8B9AAF),1.2f); line(lower,Color(0xFF8B9AAF),1.2f)
         line(ma5,Color(0xFFFFD166)); line(ma10,Color(0xFF4CC9F0)); line(ma20,Color(0xFFC084FC)); line(ma60,Color(0xFF55C2A5))
+        if (selectedIndex in bars.indices) {
+            val x = left + step * (selectedIndex + 0.5f)
+            drawLine(Color(0xFFB7C4D5), androidx.compose.ui.geometry.Offset(x, top),
+                androidx.compose.ui.geometry.Offset(x, bottom), 1f)
+        }
     }
+}
+
+
+@Composable
+private fun VolumePlot(bars:List<KPoint>,selectedIndex:Int) {
+    Canvas(Modifier.fillMaxWidth().height(82.dp)) {
+        if (bars.isEmpty()) return@Canvas
+        val maxVolume = bars.maxOfOrNull { it.volume }?.takeIf { it > 0.0 } ?: 1.0
+        val left = 6f
+        val right = size.width - 6f
+        val top = 5f
+        val bottom = size.height - 5f
+        val step = (right - left) / bars.size.coerceAtLeast(1)
+        val barWidth = (step * 0.62f).coerceAtLeast(1f)
+        bars.forEachIndexed { i, bar ->
+            val x = left + step * (i + 0.5f)
+            val height = ((bar.volume / maxVolume).toFloat() * (bottom - top)).coerceAtLeast(1f)
+            val color = if (bar.close >= bar.open) Color(0xFFFF5B62) else Color(0xFF27C58B)
+            drawRect(color, androidx.compose.ui.geometry.Offset(x - barWidth / 2, bottom - height),
+                androidx.compose.ui.geometry.Size(barWidth, height))
+        }
+        if (selectedIndex in bars.indices) {
+            val x = left + step * (selectedIndex + 0.5f)
+            drawLine(Color(0xFFB7C4D5), androidx.compose.ui.geometry.Offset(x, top),
+                androidx.compose.ui.geometry.Offset(x, bottom), 1f)
+        }
+    }
+    Text("成交量（手，Tushare vol 单位）",color=Color(0xFF9EADBF),fontSize=9.sp)
 }
 
 @Composable
