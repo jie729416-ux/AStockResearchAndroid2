@@ -86,7 +86,7 @@ internal object FreeEastMoneyClient {
                 connection.disconnect()
             }
             page++
-            if (page <= 200) Thread.sleep(350)
+            if (page <= 200) Thread.sleep(600)
         }
         if (output.isEmpty()) throw IllegalStateException("免费证券列表为空，可能被限流或接口变更")
         return output.entries.map { it.key to it.value }.sortedBy { it.first }
@@ -226,6 +226,21 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
         }
         try {
             var codesJson = prefs.getString("free_market_full_codes", null)
+            val universeUpdatedAt = prefs.getLong("free_market_universe_updated_at", 0L)
+            if (!codesJson.isNullOrBlank() && prefs.getInt("free_market_full_index", 0) == 0 &&
+                universeUpdatedAt > 0L && now - universeUpdatedAt >= TimeUnit.DAYS.toMillis(7)) {
+                val refreshed = FreeEastMoneyClient.fetchAllAShares()
+                val refreshedArray = JSONArray().also { arr -> refreshed.forEach { (code, name) ->
+                    arr.put(JSONObject().put("code", code).put("name", name))
+                } }
+                codesJson = refreshedArray.toString()
+                prefs.edit().putString("free_market_universe_json", codesJson)
+                    .putLong("free_market_universe_updated_at", now).putInt("free_market_universe_count", refreshedArray.length())
+                    .putString("free_market_full_codes", codesJson).putInt("free_market_full_total", refreshedArray.length())
+                    .putInt("free_market_full_done", 0).putString("free_market_full_failed_codes", "[]")
+                    .putInt("free_market_full_success_count", 0).putInt("free_market_full_rows", 0)
+                    .putString("free_market_full_latest_date", "").commit()
+            }
             if (codesJson.isNullOrBlank()) {
                 val cached = prefs.getString("free_market_universe_json", null)
                 val cachedAt = prefs.getLong("free_market_universe_updated_at", 0L)
