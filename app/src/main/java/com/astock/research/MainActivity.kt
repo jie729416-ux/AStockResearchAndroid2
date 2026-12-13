@@ -51,6 +51,15 @@ private fun ResearchApp() {
     var page by remember { mutableStateOf("总览") }
     var query by remember { mutableStateOf("") }
     var current by remember { mutableStateOf(stocks.first()) }
+    var customStocks by remember { mutableStateOf(prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
+        val parts = row.split("\\t")
+        if (parts.size >= 3) Stock(parts[0], parts[1], parts[2], "用户添加的自定义股票") else null
+    } ?: emptyList()) }
+    val allStocks = stocks + customStocks
+    var showAddStock by remember { mutableStateOf(false) }
+    var newCode by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var newSector by remember { mutableStateOf("") }
     var watch by remember { mutableStateOf(prefs.getStringSet("watch", emptySet())?.toSet() ?: emptySet()) }
     var notes by remember { mutableStateOf(prefs.getString("notes", "") ?: "") }
     var alerts by remember { mutableStateOf(prefs.getString("alerts", "") ?: "") }
@@ -82,10 +91,14 @@ private fun ResearchApp() {
             when (page) {
                 "总览" -> Overview(watch.size, notes.isNotBlank(), alerts.isNotBlank()) { page = it }
                 "股票库", "选股" -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("股票库 · ${allStocks.size} 只（含自定义）", color = Muted, fontSize = 12.sp)
+                        TextButton(onClick = { showAddStock = true }) { Text("＋ 添加股票", color = Accent) }
+                    }
                     OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("输入股票代码或名称") }, singleLine = true)
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(stocks.filter { query.isBlank() || it.code.contains(query) || it.name.contains(query) }) { stock ->
+                        items(allStocks.filter { query.isBlank() || it.code.contains(query) || it.name.contains(query) }) { stock ->
                             StockCard(stock, watch.contains(stock.code), { current = stock; page = "研究" }, {
                                 watch = if (watch.contains(stock.code)) watch - stock.code else watch + stock.code
                                 prefs.edit().putStringSet("watch", watch).apply()
@@ -98,7 +111,7 @@ private fun ResearchApp() {
                     prefs.edit().putStringSet("watch", watch).apply()
                 })
                 "自选" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(stocks.filter { watch.contains(it.code) }) { stock ->
+                    items(allStocks.filter { watch.contains(it.code) }) { stock ->
                         StockCard(stock, true, { current = stock; page = "研究" }, {
                             watch = watch - stock.code
                             prefs.edit().putStringSet("watch", watch).apply()
@@ -124,6 +137,33 @@ private fun ResearchApp() {
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
                 }
+            }
+            if (showAddStock) {
+                AlertDialog(
+                    onDismissRequest = { showAddStock = false },
+                    title = { Text("添加自定义股票") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(newCode, { newCode = it.filter(Char::isDigit).take(6) }, label = { Text("六位股票代码") }, singleLine = true)
+                            OutlinedTextField(newName, { newName = it.take(20) }, label = { Text("股票名称") }, singleLine = true)
+                            OutlinedTextField(newSector, { newSector = it.take(20) }, label = { Text("所属行业（可选）") }, singleLine = true)
+                            Text("仅添加到本机研究列表，不代表已验证证券代码或实时行情。", color = Muted, fontSize = 11.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (newCode.length == 6 && newName.isNotBlank() && allStocks.none { it.code == newCode }) {
+                                val item = Stock(newCode, newName.trim(), newSector.trim().ifBlank { "未分类" }, "用户添加的自定义股票")
+                                customStocks = customStocks + item
+                                prefs.edit().putStringSet("custom_stocks", customStocks.map { "${it.code}\\t${it.name}\\t${it.sector}" }.toSet()).apply()
+                                current = item
+                                newCode = ""; newName = ""; newSector = ""
+                                showAddStock = false
+                            }
+                        }) { Text("保存") }
+                    },
+                    dismissButton = { TextButton(onClick = { showAddStock = false }) { Text("取消") } }
+                )
             }
         }
     }
