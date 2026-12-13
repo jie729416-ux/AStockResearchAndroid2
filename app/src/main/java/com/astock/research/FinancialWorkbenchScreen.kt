@@ -100,7 +100,7 @@ internal fun FinancialWorkbenchScreen(prefs: SharedPreferences) {
             item {
                 Text("Tushare Pro 财务指标（官方接口数据）", color = Color.White, fontWeight = FontWeight.Bold)
             }
-            items(tushareIndicators, key = { "${it.optString("code")}-${it.optString("end_date")}" }) { o ->
+            items(tushareIndicators, key = { it.optString("code") + "-" + it.optString("end_date") }) { o ->
                 val roe = if (o.isNull("roe")) null else o.optDouble("roe")
                 val margin = if (o.isNull("netprofit_margin")) null else o.optDouble("netprofit_margin")
                 val debt = if (o.isNull("debt_to_assets")) null else o.optDouble("debt_to_assets")
