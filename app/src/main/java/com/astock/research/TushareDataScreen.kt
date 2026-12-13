@@ -449,17 +449,16 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     }
 
     fun persistMarketBars(rows: Map<String, List<TushareDailyBar>>) {
-        val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
-        val barMap = linkedMapOf<String, JSONObject>()
-        for (i in 0 until oldBars.length()) { val o = oldBars.optJSONObject(i) ?: continue; barMap[o.optString("code") + "-" + o.optString("date")] = o }
         val fetchedAt = System.currentTimeMillis()
-        rows.forEach { (stockCode, bars) -> bars.forEach { b ->
-            barMap[stockCode + "-" + b.date] = JSONObject().put("code", stockCode).put("date", b.date)
-                .put("open", b.open).put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
-                .put("source", "Tushare Pro").put("sourceApi", "daily").put("adjustment", "未复权").put("fetchedAt", fetchedAt)
+        val incoming = JSONArray()
+        rows.forEach { (stockCode, bars) -> bars.forEach { bar ->
+            incoming.put(JSONObject().put("code", stockCode).put("date", bar.date)
+                .put("open", bar.open).put("high", bar.high).put("low", bar.low)
+                .put("close", bar.close).put("volume", bar.volume)
+                .put("source", "Tushare Pro").put("sourceApi", "daily")
+                .put("adjustment", "未复权").put("fetchedAt", fetchedAt))
         } }
-        val merged = JSONArray()
-        barMap.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("date") }).forEach { merged.put(it) }
+        HistoricalBarStore.from(context).upsertJson(incoming.toString(), prefs)
         val manifest = runCatching { JSONObject(prefs.getString("daily_data_manifest", "{}") ?: "{}") }.getOrDefault(JSONObject())
         rows.forEach { (stockCode, bars) -> manifest.put(stockCode, JSONObject().put("source", "Tushare Pro").put("sourceApi", "daily")
             .put("adjustment", "未复权").put("fetchedAt", fetchedAt).put("rowsReceived", bars.size)
@@ -475,8 +474,8 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
                 .put("asOf", latest.date + " 收盘").put("source", "Tushare Pro 全市场日线（盘后）")
         }
         val quotes = JSONArray(); quoteMap.values.forEach { quotes.put(it) }
-        check(prefs.edit().putString("historical_bars", merged.toString()).putString("daily_data_manifest", manifest.toString())
-            .putString("manual_quotes", quotes.toString()).commit()) { "本地存储失败，可能是历史数据量过大" }
+        check(prefs.edit().putString("daily_data_manifest", manifest.toString())
+            .putString("manual_quotes", quotes.toString()).commit()) { "本地元数据存储失败" }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Tushare Pro 日线接入", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
