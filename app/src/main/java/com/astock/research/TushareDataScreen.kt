@@ -362,6 +362,57 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
                 }.start()
             }
         }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text(if (isLoading) "请求中…" else "获取日线并导入本地") }
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
+            val codes = batchCodes.split(Regex("[,，;；\\s]+")).map { it.trim() }
+                .filter { it.matches(Regex("\\d{6}")) }.distinct()
+            if (encrypted.isNullOrBlank()) {
+                message = "请先保存自己的 Tushare Token。"
+            } else if (codes.isEmpty() || !startDate.matches(Regex("\\d{8}")) ||
+                !endDate.matches(Regex("\\d{8}")) || startDate > endDate) {
+                message = "请填写至少一个有效六位股票代码，并检查日期范围。"
+            } else {
+                val requestedStart = startDate
+                val requestedEnd = endDate
+                isLoading = true
+                message = "准备批量同步 " + codes.size + " 只股票…"
+                Thread {
+                    val tokenResult = runCatching { TushareTokenVault.decrypt(encrypted) }
+                    val successes = mutableListOf<Pair<String, List<TushareDailyBar>>>()
+                    val failures = mutableListOf<String>()
+                    if (tokenResult.isFailure) {
+                        failures += "Token 解密失败"
+                    } else {
+                        val token = tokenResult.getOrThrow()
+                        codes.forEachIndexed { index, stockCode ->
+                            val result = runCatching {
+                                TushareHttpClient.fetchDaily(token, stockCode, requestedStart, requestedEnd)
+                            }
+                            result.onSuccess { rows ->
+                                if (rows.isEmpty()) failures += stockCode + ": 无数据"
+                                else successes += stockCode to rows
+                            }.onFailure { failures += stockCode + ": " + (it.message ?: "请求失败") }
+                            Handler(Looper.getMainLooper()).post {
+                                message = "批量同步进度：" + (index + 1) + "/" + codes.size +
+                                    " · 成功 " + successes.size + " · 异常 " + failures.size
+                            }
+                            if (index < codes.lastIndex) {
+                                try { Thread.sleep(1300) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                            }
+                        }
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        successes.forEach { pair -> persistBars(pair.first, pair.second) }
+                        val failureText = failures.take(3).joinToString("；")
+                        message = "批量同步完成：成功 " + successes.size + "/" + codes.size +
+                            " 只，导入 " + successes.sumOf { it.second.size } + " 条日线。" +
+                            if (failures.isNotEmpty()) "异常：" + failureText else ""
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("批量同步日线（按自选股列表）") }
+
         if (tokenConfigured) Text("Token 状态：已加密保存于本机 Android Keystore。", color = Color(0xFF55C2A5), fontSize = 10.sp)
         if (message.isNotBlank()) Text(message, color = if (message.startsWith("请求失败") || message.startsWith("保存失败")) Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
         Text("当前接入范围：daily 未复权日线，通常在交易日收盘后入库；成功后自动写入历史日线库，可用于回测，并更新行情快照供预警和风险面板使用。", color = Color(0xFF9EADBF), fontSize = 10.sp)
