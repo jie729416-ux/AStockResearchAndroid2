@@ -227,7 +227,7 @@ internal object TushareHttpClient {
         val items = data.optJSONArray("items") ?: return emptyList()
         val idx = (0 until fields.length()).associate { fields.getString(it) to it }
         fun col(name: String) = idx[name] ?: -1
-        val codeIdx = col("symbol"); val nameIdx = col("name"); val industryIdx = col("industry"); val marketIdx = col("market")
+        val codeIdx = col("symbol"); val nameIdx = col("name"); val industryIdx = col("industry"); val marketIdx = col("market"); val tsCodeIdx = col("ts_code"); val listDateIdx = col("list_date"); val exchangeIdx = col("exchange")
         if (listOf(codeIdx, nameIdx).any { it < 0 }) throw IllegalStateException("股票基础信息响应缺少必要字段")
         return (0 until items.length()).mapNotNull { i ->
             val row = items.getJSONArray(i)
@@ -236,7 +236,7 @@ internal object TushareHttpClient {
             if (code.matches(Regex("\\d{6}")) && name.isNotBlank()) {
                 val industry = if (industryIdx >= 0) row.optString(industryIdx) else ""
                 val market = if (marketIdx >= 0) row.optString(marketIdx) else ""
-                Stock(code, name, industry.ifBlank { market.ifBlank { "未分类" } }, "Tushare Pro 股票基础信息")
+                Stock(code, name, industry.ifBlank { "未分类" }, "Tushare Pro 股票基础信息", if (marketIdx >= 0) row.optString(marketIdx) else "", if (exchangeIdx >= 0) row.optString(exchangeIdx) else "", if (listDateIdx >= 0) row.optString(listDateIdx) else "", if (tsCodeIdx >= 0) row.optString(tsCodeIdx) else "")
             } else null
         }
     }
