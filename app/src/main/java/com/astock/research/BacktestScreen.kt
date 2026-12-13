@@ -278,7 +278,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     message = when {
                         hasMixedAdjustment -> "回测已阻止：请先统一该股票历史日线的复权口径。"
                         hasUnknownAdjustment && !confirmUnknownAdjustment -> "回测已阻止：请核对并确认未知复权口径的数据。"
-                        result == null -> "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点；滑点0–500基点，并确保样本足够。"
+                        result == null -> "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点、最低佣金0–1000元、印花税0–100基点、过户费0–10基点、滑点0–500基点，并确保样本足够。"
                         else -> ""
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
@@ -330,7 +330,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     if (wf.totalCompletedTrades < 30) Text("样本警告：三段合计仅 ${wf.totalCompletedTrades} 笔完整交易，统计不稳定，不能据此认定策略有效。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     Text("注意：本验证不进行参数寻优；每段重置资金、不跨段持仓，结果是固定双均线规则的连续时间切片检验，不等于真实组合连续交易，也未解决幸存者偏差、公司行动和全部交易摩擦。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 }
-                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点，并分别估算两项成本。回测前会检查数据复权口径；混合复权口径禁止运行，未知口径需人工确认。仍未计印花税、过户费、分红、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，佣金按费率与每笔最低收费孰高计算（佣金费率为0时佣金为0）；印花税仅卖出收取，过户费买卖双向收取，滑点单独估算。最低佣金5元、印花税5基点、过户费0.1基点为可编辑示例值，非官方费率承诺，请按实际券商协议及交易规则核对。回测前会检查数据复权口径；混合复权口径禁止运行，未知口径需人工确认。仍未模拟分红、停牌、涨跌停成交限制、市场冲击和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
             }
         }
     }
