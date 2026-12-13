@@ -82,6 +82,34 @@ internal class AutoMarketSyncWorker(
 
         return try {
             val token = TushareTokenVault.decrypt(encrypted)
+
+            // Refresh the listed-stock master weekly; never replace a valid snapshot with an empty response.
+            val lastMasterSync = prefs.getLong("auto_stock_master_sync_success", 0L)
+            if (System.currentTimeMillis() - lastMasterSync >= TimeUnit.DAYS.toMillis(7)) {
+                prefs.edit().putString("auto_stock_master_sync_status", "正在自动更新证券主数据").apply()
+                val stocks = TushareHttpClient.fetchStockBasic(token)
+                if (stocks.isNotEmpty()) {
+                    val master = JSONArray()
+                    stocks.forEach { stock ->
+                        master.put(JSONObject()
+                            .put("code", stock.code).put("name", stock.name)
+                            .put("industry", stock.sector).put("market", stock.market)
+                            .put("exchange", stock.exchange).put("list_date", stock.listDate)
+                            .put("ts_code", stock.tsCode).put("source", "Tushare Pro stock_basic")
+                            .put("synced_at", System.currentTimeMillis()))
+                    }
+                    check(prefs.edit()
+                        .putString("stock_master_metadata", master.toString())
+                        .putLong("auto_stock_master_sync_success", System.currentTimeMillis())
+                        .putString("auto_stock_master_sync_status", "证券主数据自动更新成功")
+                        .putInt("auto_stock_master_sync_count", stocks.size)
+                        .commit()) { "证券主数据保存失败" }
+                } else {
+                    prefs.edit().putString("auto_stock_master_sync_status", "证券主数据接口未返回有效记录，保留上次数据").apply()
+                }
+                Thread.sleep(350)
+            }
+
             val formatter = SimpleDateFormat("yyyyMMdd", Locale.CHINA).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Shanghai")
             }
