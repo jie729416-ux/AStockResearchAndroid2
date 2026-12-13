@@ -70,7 +70,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("离线研究工作台 · 0.7.0", color = Muted, fontSize = 12.sp)
+                    Text("离线研究工作台 · 0.8.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -93,7 +93,7 @@ private fun ResearchApp() {
                         }
                     }
                 }
-                "研究" -> ResearchDetail(current, watch.contains(current.code), {
+                "研究" -> ResearchDetail(current, watch.contains(current.code), prefs, {
                     watch = watch + current.code
                     prefs.edit().putStringSet("watch", watch).apply()
                 })
@@ -160,8 +160,11 @@ private fun StockCard(stock: Stock, inWatch: Boolean, onOpen: () -> Unit, onWatc
 }
 
 @Composable
-private fun ResearchDetail(stock: Stock, inWatch: Boolean, onWatch: () -> Unit) {
-    var scores by remember(stock.code) { mutableStateOf(listOf(50f, 50f, 50f, 50f, 50f)) }
+private fun ResearchDetail(stock: Stock, inWatch: Boolean, prefs: android.content.SharedPreferences, onWatch: () -> Unit) {
+    val scoreKeys = listOf("fundamental", "growth", "valuation", "trend", "sentiment")
+    var scores by remember(stock.code) {
+        mutableStateOf(scoreKeys.map { key -> prefs.getFloat("score_${stock.code}_$key", 50f) })
+    }
     val weights = listOf(0.25f, 0.20f, 0.20f, 0.20f, 0.15f)
     val labels = listOf("基本面质量 25%", "成长性 20%", "估值吸引力 20%", "技术趋势 20%", "资金与市场情绪 15%")
     val total = scores.indices.sumOf { (scores[it] * weights[it]).toDouble() }
@@ -174,7 +177,7 @@ private fun ResearchDetail(stock: Stock, inWatch: Boolean, onWatch: () -> Unit) 
         LazyColumn {
             items(labels.indices.toList()) { i ->
                 Text("${labels[i]}：${scores[i].toInt()}", color = Color.White, fontSize = 12.sp)
-                Slider(value = scores[i], onValueChange = { v -> scores = scores.toMutableList().also { it[i] = v } }, valueRange = 0f..100f)
+                Slider(value = scores[i], onValueChange = { v -> scores = scores.toMutableList().also { it[i] = v }; prefs.edit().putFloat("score_${stock.code}_${scoreKeys[i]}", v).apply() }, valueRange = 0f..100f)
             }
         }
         Text("分数由你手动输入，不是自动 AI 评级。", color = Muted, fontSize = 11.sp)
