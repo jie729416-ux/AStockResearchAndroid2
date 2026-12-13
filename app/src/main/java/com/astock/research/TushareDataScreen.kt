@@ -94,7 +94,7 @@ private object TushareHttpClient {
         }
         try {
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream ?: throw IllegalStateException("HTTP ${connection.responseCode}")
             val response = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(response)
             val apiCode = root.optInt("code", -1)
@@ -144,7 +144,6 @@ internal fun TushareDataScreen(prefs: SharedPreferences) {
     var endDate by remember { mutableStateOf(SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())) }
     var isLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var importedCount by remember { mutableIntStateOf(0) }
 
     fun persistBars(stockCode: String, bars: List<TushareDailyBar>) {
         val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
@@ -212,16 +211,18 @@ internal fun TushareDataScreen(prefs: SharedPreferences) {
                 !endDate.matches(Regex("\\d{8}")) || startDate > endDate) {
                 message = "请检查股票代码和日期范围。"
             } else {
+                val requestedCode = code
+                val requestedStart = startDate
+                val requestedEnd = endDate
                 isLoading = true; message = "正在请求 Tushare Pro 日线数据…"
                 scope.launch {
                     runCatching {
                         val token = TushareTokenVault.decrypt(encrypted)
-                        withContext(Dispatchers.IO) { TushareHttpClient.fetchDaily(token, code, startDate, endDate) }
+                        withContext(Dispatchers.IO) { TushareHttpClient.fetchDaily(token, requestedCode, requestedStart, requestedEnd) }
                     }.onSuccess { bars ->
                         if (bars.isEmpty()) message = "接口请求成功，但该代码/日期范围没有返回日线记录。"
                         else {
-                            persistBars(code, bars)
-                            importedCount = bars.size
+                            persistBars(requestedCode, bars)
                             message = "已导入 ${bars.size} 条日线数据，并更新最近收盘参考价。数据来源：Tushare Pro；非实时行情。"
                         }
                     }.onFailure { message = "请求失败：${it.message ?: "网络或权限错误"}" }
