@@ -27,7 +27,7 @@ internal object AnnouncementSyncScheduler {
         .build()
 
     fun setAutomatic(context: Context, enabled: Boolean) {
-        val prefs = context.getSharedPreferences("astock_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("announcements_auto_sync", enabled).apply()
         val manager = WorkManager.getInstance(context)
         if (!enabled) {
@@ -55,7 +55,7 @@ internal class AnnouncementSyncWorker(
     params: WorkerParameters
 ) : Worker(context, params) {
     override fun doWork(): Result {
-        val prefs = applicationContext.getSharedPreferences("astock_prefs", Context.MODE_PRIVATE)
+        val prefs = applicationContext.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         val secure = applicationContext.getSharedPreferences("secure_tushare", Context.MODE_PRIVATE)
         prefs.edit().putString("announcements_sync_status", "正在后台同步")
             .putLong("announcements_sync_attempt", System.currentTimeMillis()).apply()
