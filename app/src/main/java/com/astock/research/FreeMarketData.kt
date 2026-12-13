@@ -95,6 +95,7 @@ internal object FreeEastMoneyClient {
     fun fetchDaily(code: String, begin: String, end: String): List<FreeDailyBar> {
         require(code.matches(Regex("\\d{6}"))) { "股票代码必须为六位数字" }
         val market = when {
+            code.startsWith("920") -> "0"
             code.startsWith("6") || code.startsWith("9") -> "1"
             code.startsWith("0") || code.startsWith("2") || code.startsWith("3") || code.startsWith("4") || code.startsWith("8") -> "0"
             else -> throw IllegalArgumentException("免费行情接口暂不支持该交易所代码")
