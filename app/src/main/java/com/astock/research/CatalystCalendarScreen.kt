@@ -95,7 +95,7 @@ internal fun CatalystCalendarScreen(prefs: SharedPreferences) {
                                     Text(e.name, color = Color.White, fontWeight = FontWeight.Bold)
                                     Text("${e.code} · ${e.category}", color = Color(0xFF9EADBF), fontSize = 10.sp)
                                 }
-                                Text(countdown, color = if (days in 0..7 && e.status == "计划中") Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
+                                Text(countdown, color = if (days in 0L..7L && e.status == "计划中") Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
                             }
                             Text("${e.date} · ${e.status}", color = Color(0xFF9EADBF), fontSize = 11.sp)
                             if (e.note.isNotBlank()) Text(e.note, color = Color(0xFFCFD8E3), fontSize = 11.sp, maxLines = 3)
