@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Stock(val code: String, val name: String, val sector: String, val note: String)
+internal data class Stock(val code: String, val name: String, val sector: String, val note: String)
 
 private data class MarketQuote(
     val code: String,
