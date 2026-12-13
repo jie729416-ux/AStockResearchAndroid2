@@ -410,21 +410,16 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     }
 
     fun persistBars(stockCode: String, bars: List<TushareDailyBar>) {
-        val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
-        val map = linkedMapOf<String, JSONObject>()
-        for (i in 0 until oldBars.length()) {
-            val o = oldBars.getJSONObject(i)
-            map[o.optString("code") + "-" + o.optString("date")] = o
-        }
         val fetchedAt = System.currentTimeMillis()
-        bars.forEach { b ->
-            map["$stockCode-${b.date}"] = JSONObject().put("code", stockCode).put("date", b.date)
-                .put("open", b.open).put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
+        val incoming = JSONArray()
+        bars.forEach { bar ->
+            incoming.put(JSONObject().put("code", stockCode).put("date", bar.date)
+                .put("open", bar.open).put("high", bar.high).put("low", bar.low)
+                .put("close", bar.close).put("volume", bar.volume)
                 .put("source", "Tushare Pro").put("sourceApi", "daily")
-                .put("adjustment", "未复权").put("fetchedAt", fetchedAt)
+                .put("adjustment", "未复权").put("fetchedAt", fetchedAt))
         }
-        val merged = JSONArray()
-        map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("date") }).forEach { merged.put(it) }
+        HistoricalBarStore.from(context).upsertJson(incoming.toString(), prefs)
         val oldManifest = runCatching { JSONObject(prefs.getString("daily_data_manifest", "{}") ?: "{}") }.getOrDefault(JSONObject())
         val manifest = JSONObject().put("source", "Tushare Pro").put("sourceApi", "daily")
             .put("adjustment", "未复权").put("fetchedAt", fetchedAt)
@@ -432,8 +427,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             .put("fromDate", bars.minOfOrNull { it.date } ?: "")
             .put("toDate", bars.maxOfOrNull { it.date } ?: "")
         oldManifest.put(stockCode, manifest)
-        prefs.edit().putString("historical_bars", merged.toString())
-            .putString("daily_data_manifest", oldManifest.toString()).apply()
+        prefs.edit().putString("daily_data_manifest", oldManifest.toString()).apply()
 
         if (bars.isNotEmpty()) {
             val latest = bars.maxBy { it.date }
