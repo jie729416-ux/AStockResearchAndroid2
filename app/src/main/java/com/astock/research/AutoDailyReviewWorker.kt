@@ -82,35 +82,35 @@ internal class AutoDailyReviewWorker(context: Context, params: WorkerParameters)
             val unchanged = latest.size - advances - declines
             val average = latest.map { it.second }.average().takeIf { it.isFinite() } ?: 0.0
             val out = StringBuilder()
-            out.append("A股本地每日复盘\\n")
-            out.append("行情日期：").append(latestDate.ifBlank { "暂无" }).append("\\n")
-            out.append("生成时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())).append("\\n\\n")
+            out.append("A股本地每日复盘\n")
+            out.append("行情日期：").append(latestDate.ifBlank { "暂无" }).append("\n")
+            out.append("生成时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())).append("\n\n")
             if (latest.isEmpty()) {
-                out.append("当前本地数据没有足够的同日可比较日线。请先同步或导入至少两条不同交易日的有效日线。\\n")
+                out.append("当前本地数据没有足够的同日可比较日线。请先同步或导入至少两条不同交易日的有效日线。\n")
             } else {
-                out.append("一、市场样本概览\\n")
+                out.append("一、市场样本概览\n")
                 out.append("可比较股票：").append(latest.size).append(" 只；上涨 ").append(advances)
                     .append(" 只；下跌 ").append(declines).append(" 只；平盘 ").append(unchanged)
-                    .append(" 只；样本平均涨跌幅 ").append(String.format(Locale.US, "%+.2f%%", average)).append("\\n\\n")
-                out.append("二、行业样本表现（仅统计本地有同日数据的股票）\\n")
+                    .append(" 只；样本平均涨跌幅 ").append(String.format(Locale.US, "%+.2f%%", average)).append("\n\n")
+                out.append("二、行业样本表现（仅统计本地有同日数据的股票）\n")
                 latest.groupBy { it.third }.map { (industry, rows) ->
                     industry to (rows.size to rows.map { it.second }.average())
                 }.sortedByDescending { it.second.second }.take(8).forEachIndexed { index, item ->
                     out.append(index + 1).append(". ").append(item.first).append("：")
                         .append(item.second.first).append(" 只，平均 ")
-                        .append(String.format(Locale.US, "%+.2f%%", item.second.second)).append("\\n")
+                        .append(String.format(Locale.US, "%+.2f%%", item.second.second)).append("\n")
                 }
-                out.append("\\n三、自选股表现\\n")
+                out.append("\n三、自选股表现\n")
                 val watch = prefs.getStringSet("watch", emptySet()).orEmpty()
                 val watchRows = latest.filter { it.first in watch }.sortedByDescending { it.second }
-                if (watchRows.isEmpty()) out.append("本地自选股暂无可比较行情。\\n")
+                if (watchRows.isEmpty()) out.append("本地自选股暂无可比较行情。\n")
                 else watchRows.take(20).forEach { row ->
-                    out.append(row.first).append("：").append(String.format(Locale.US, "%+.2f%%", row.second)).append("\\n")
+                    out.append(row.first).append("：").append(String.format(Locale.US, "%+.2f%%", row.second)).append("\n")
                 }
-                out.append("\\n四、风险观察\\n")
-                out.append("若上涨家数减少、样本平均涨跌转负或行业表现明显分化，应复核仓位与个股风险；本报告不包含实时行情、资金流、新闻公告语义或完整全市场覆盖。\\n")
+                out.append("\n四、风险观察\n")
+                out.append("若上涨家数减少、样本平均涨跌转负或行业表现明显分化，应复核仓位与个股风险；本报告不包含实时行情、资金流、新闻公告语义或完整全市场覆盖。\n")
             }
-            out.append("\\n数据边界：报告仅使用本机 SQLite 历史日线、证券行业标签和自选列表。各股票交易日期可能不一致；仅纳入最新共同可用日期的样本，不代表完整 A 股市场。规则统计不构成买卖建议。\\n")
+            out.append("\n数据边界：报告仅使用本机 SQLite 历史日线、证券行业标签和自选列表。各股票交易日期可能不一致；仅纳入最新共同可用日期的样本，不代表完整 A 股市场。规则统计不构成买卖建议。\n")
             val generatedAt = System.currentTimeMillis()
             val report = out.toString()
             val history = runCatching { JSONArray(prefs.getString("auto_daily_review_history", "[]") ?: "[]") }.getOrDefault(JSONArray())
