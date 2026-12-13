@@ -40,6 +40,50 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Stock(val code: String, val name: String, val sector: String, val note: String)
+
+private data class MarketQuote(
+    val code: String,
+    val name: String,
+    val lastPrice: Double?,
+    val changePercent: Double?,
+    val asOfEpochMillis: Long?,
+    val sourceName: String,
+    val isDelayed: Boolean
+)
+
+private data class DailyBar(
+    val tradeDate: String,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Long,
+    val sourceName: String
+)
+
+private sealed interface MarketDataResult<out T> {
+    data class Available<T>(val value: T) : MarketDataResult<T>
+    data class Unavailable(val reason: String) : MarketDataResult<Nothing>
+    data class Failed(val reason: String) : MarketDataResult<Nothing>
+}
+
+private interface MarketDataProvider {
+    val providerId: String
+    val displayName: String
+    val licenseStatus: String
+    suspend fun getQuote(code: String): MarketDataResult<MarketQuote>
+    suspend fun getDailyBars(code: String, from: String, to: String): MarketDataResult<List<DailyBar>>
+}
+
+private object MarketDataProviders {
+    // No provider is enabled until its API contract, redistribution rights and stability are verified.
+    val configured: List<MarketDataProvider> = emptyList()
+    fun availability(): String = if (configured.isEmpty()) {
+        "暂无已验证并启用的数据服务"
+    } else {
+        "已配置 ${configured.size} 个数据服务"
+    }
+}
 private val stocks = listOf(
     Stock("600519", "贵州茅台", "白酒", "关注品牌力、渠道与消费需求。"),
     Stock("000858", "五粮液", "白酒", "关注产品结构与渠道库存。"),
@@ -141,7 +185,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记", "备份", "数据源")
+    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记", "备份", "数据源", "行情")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -155,7 +199,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("离线研究工作台 · 1.5.0", color = Muted, fontSize = 12.sp)
+                    Text("离线研究工作台 · 1.6.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -249,7 +293,7 @@ private fun ResearchApp() {
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
                 }
-                "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                "行情" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {\n                    Text("行情与历史数据", color = Color.White, fontWeight = FontWeight.Bold)\n                    InfoCard("数据接入状态", MarketDataProviders.availability())\n                    InfoCard("实时行情", "暂无已验证行情数据")\n                    InfoCard("日线历史数据", "暂无已验证历史行情")\n                    Text("本页已建立统一数据接口模型：行情快照、日线 K 线、数据来源、数据时间戳、延迟标记及错误状态。当前没有启用任何数据供应商，因此不会显示模拟价格。", color = Muted, fontSize = 12.sp)\n                    Text("接入前必须核实 API 文档、授权范围、个人/商业使用限制、展示与再分发权限、频率限制、历史覆盖及服务稳定性。", color = Color(0xFFFFB36B), fontSize = 12.sp)\n                    Text("供应商状态：未配置；授权状态：待核实；网络请求：未启用。", color = Muted, fontSize = 11.sp)\n                }\n                "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("数据源管理", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("当前版本仅提供可信公开信息入口和接入状态登记，不会自动抓取或生成实时行情。", color = Muted, fontSize = 12.sp)
                     DataSourceRow("上海证券交易所", "上市公司公告、规则、市场信息", "官方公开信息入口；行情数据尚未接入。", "https://www.sse.com.cn/") {
