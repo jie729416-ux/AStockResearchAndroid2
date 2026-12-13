@@ -301,6 +301,8 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     var startDate by remember { mutableStateOf("20260101") }
     var endDate by remember { mutableStateOf(SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())) }
     var isLoading by remember { mutableStateOf(false) }
+    var minuteFrequency by remember { mutableStateOf("1MIN") }
+    var minuteSummary by remember { mutableStateOf("尚未导入分钟行情") }
     var message by remember { mutableStateOf("") }
 
     fun persistFinancialIndicators(stockCode: String, rows: List<JSONObject>) {
@@ -311,6 +313,39 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         val merged = JSONArray()
         map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("end_date") }).forEach { merged.put(it) }
         prefs.edit().putString("tushare_financial_indicators", merged.toString()).apply()
+    }
+
+    fun persistRealtimeMinutes(rows: List<JSONObject>) {
+        val old = runCatching { JSONArray(prefs.getString("tushare_rt_minutes", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val map = linkedMapOf<String, JSONObject>()
+        for (i in 0 until old.length()) {
+            val o = old.getJSONObject(i)
+            map[o.optString("code") + "-" + o.optString("time") + "-" + o.optString("frequency")] = o
+        }
+        rows.forEach { row ->
+            map[row.optString("code") + "-" + row.optString("time") + "-" + row.optString("frequency")] = row
+        }
+        val kept = map.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("time") }).takeLast(5000)
+        val a = JSONArray()
+        kept.forEach { a.put(it) }
+        prefs.edit().putString("tushare_rt_minutes", a.toString()).apply()
+        rows.maxByOrNull { it.optString("time") }?.let { latest ->
+            val stockCode = latest.optString("code")
+            val oldQuotes = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]") }.getOrDefault(JSONArray())
+            val quotes = linkedMapOf<String, JSONObject>()
+            for (i in 0 until oldQuotes.length()) { val o = oldQuotes.getJSONObject(i); quotes[o.optString("code")] = o }
+            val oldQuote = quotes[stockCode]
+            quotes[stockCode] = JSONObject().put("code", stockCode)
+                .put("name", oldQuote?.optString("name")?.ifBlank { stockCode } ?: stockCode)
+                .put("price", latest.optDouble("close"))
+                .put("changePercent", oldQuote?.opt("changePercent") ?: JSONObject.NULL)
+                .put("asOf", latest.optString("time"))
+                .put("source", "Tushare Pro rt_min ${latest.optString("frequency")}")
+            val q = JSONArray()
+            quotes.values.forEach { q.put(it) }
+            prefs.edit().putString("manual_quotes", q.toString()).apply()
+        }
+        minuteSummary = "已缓存 ${kept.size} 条分钟线；本次新增/更新 ${rows.size} 条。"
     }
 
     fun persistRealtimeQuotes(rows: List<JSONObject>) {
@@ -508,6 +543,39 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
                 }.start()
             }
         }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("获取盘中实时日线（需单独开通权限）") }
+
+        Text("分钟频率（需单独开通 A股分钟RT）", color = Color(0xFF9EADBF), fontSize = 10.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("1MIN", "5MIN", "15MIN", "30MIN", "60MIN").forEach { f ->
+                FilterChip(selected = minuteFrequency == f, onClick = { minuteFrequency = f }, label = { Text(f) })
+            }
+        }
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
+            if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
+            else if (!code.matches(Regex("\\d{6}"))) message = "请输入六位股票代码。"
+            else {
+                val requestedCode = code
+                val requestedFrequency = minuteFrequency
+                isLoading = true; message = "正在请求实时分钟数据…"
+                Thread {
+                    val result = runCatching {
+                        TushareHttpClient.fetchRealtimeMinutes(TushareTokenVault.decrypt(encrypted), requestedCode, requestedFrequency)
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { rows ->
+                            if (rows.isEmpty()) message = "接口请求成功，但当前没有返回已闭合分钟线（可能非交易时段）。"
+                            else {
+                                persistRealtimeMinutes(rows)
+                                message = "分钟行情已更新：${rows.size} 条。"
+                            }
+                        }.onFailure { message = "分钟行情请求失败：${it.message ?: "未开通权限或网络错误"}" }
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("获取实时分钟行情（需单独开通权限）") }
+        Text(minuteSummary, color = Color(0xFF9EADBF), fontSize = 10.sp)
 
         Button(onClick = {
             val encrypted = securePrefs.getString("token_enc", null)
