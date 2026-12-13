@@ -28,6 +28,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
     val tradeCount = runCatching { JSONArray(prefs.getString("trade_journal", "[]") ?: "[]").length() }.getOrDefault(0)
     val quoteCount = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]").length() }.getOrDefault(0)
     val historyCount = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]").length() }.getOrDefault(0)
+    val financialCount = runCatching { JSONArray(prefs.getString("financial_records", "[]") ?: "[]").length() }.getOrDefault(0)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) runCatching {
@@ -91,6 +92,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
         ReportCount("交易流水", tradeCount)
         ReportCount("行情快照", quoteCount)
         ReportCount("历史日线", historyCount)
+        ReportCount("财务记录", financialCount)
         Button(onClick = { exportLauncher.launch("A股智能投研报告_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.pdf") },
             modifier = Modifier.fillMaxWidth()) { Text("导出本地研究报告 PDF") }
         if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 12.sp)
