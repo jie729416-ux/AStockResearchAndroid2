@@ -210,6 +210,7 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
     var tokenInput by remember { mutableStateOf("") }
     var tokenConfigured by remember { mutableStateOf(securePrefs.contains("token_enc")) }
     var code by remember { mutableStateOf("600000") }
+    var batchCodes by remember { mutableStateOf(prefs.getStringSet("watch", emptySet())?.joinToString(",") ?: "") }
     var startDate by remember { mutableStateOf("20260101") }
     var endDate by remember { mutableStateOf(SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())) }
     var isLoading by remember { mutableStateOf(false) }
@@ -283,6 +284,9 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             OutlinedTextField(startDate, { startDate = it.filter(Char::isDigit).take(8) }, modifier = Modifier.weight(1f), label = { Text("开始日期 YYYYMMDD") }, singleLine = true)
             OutlinedTextField(endDate, { endDate = it.filter(Char::isDigit).take(8) }, modifier = Modifier.weight(1f), label = { Text("结束日期 YYYYMMDD") }, singleLine = true)
         }
+        OutlinedTextField(batchCodes, { batchCodes = it.take(1000) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("批量日线股票代码（逗号分隔，默认自选股）") },
+            supportingText = { Text("例如：600000,000001,300750。每只股票单独请求，按接口频率限制依次执行。") })
         Button(onClick = {
             val encrypted = securePrefs.getString("token_enc", null)
             if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。"
