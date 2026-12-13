@@ -54,6 +54,7 @@ internal object FreeEastMoneyClient {
             val params = linkedMapOf(
                 "pn" to page.toString(), "pz" to "100", "po" to "1", "np" to "1",
                 "fltt" to "2", "invt" to "2", "fid" to "f12", "fs" to fs,
+                "ut" to "bd1d9ddb04089700cf9c27f6f7426281",
                 "fields" to "f12,f13,f14", "_" to System.currentTimeMillis().toString()
             )
             val query = params.entries.joinToString("&") {
@@ -72,6 +73,8 @@ internal object FreeEastMoneyClient {
                 val status = connection.responseCode
                 if (status !in 200..299) throw IllegalStateException("证券列表 HTTP $status")
                 val root = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                val rc = root.optInt("rc", -1)
+                if (rc != 0) throw IllegalStateException("证券列表接口返回异常 rc=$rc")
                 val data = root.optJSONObject("data") ?: throw IllegalStateException("证券列表未返回 data")
                 expected = data.optInt("total", 0)
                 val diff = data.optJSONArray("diff") ?: JSONArray()
