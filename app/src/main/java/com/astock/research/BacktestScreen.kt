@@ -21,6 +21,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private data class HistoricalBar(
     val code: String, val date: String, val open: Double, val high: Double,
@@ -166,6 +167,7 @@ private fun calculateWalkForward(
 @Composable
 internal fun BacktestScreen(prefs: SharedPreferences) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var history by remember { mutableStateOf<List<HistoricalBar>>(emptyList()) }
     var historyLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(context, prefs) {
@@ -283,14 +285,23 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val transfer = transferFeeBps.toDoubleOrNull() ?: -1.0
                     val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0 && minFee.isFinite() && minFee in 0.0..1000.0 && stamp.isFinite() && stamp in 0.0..100.0 && transfer.isFinite() && transfer in 0.0..10.0
                     val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
-                    result = if (validInputs && dataGatePassed) calculateSmaBacktest(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer) else null
-                    message = when {
-                        hasMixedAdjustment -> "回测已阻止：请先统一该股票历史日线的复权口径。"
-                        hasUnknownAdjustment && !confirmUnknownAdjustment -> "回测已阻止：请核对并确认未知复权口径的数据。"
-                        result == null -> "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点、最低佣金0–1000元、印花税0–100基点、过户费0–10基点、滑点0–500基点，并确保样本足够。"
-                        else -> ""
+                    if (!historyLoaded) {
+                        message = "历史行情仍在加载，请稍后再运行。"
+                    } else {
+                        scope.launch {
+                            val computed = if (validInputs && dataGatePassed) withContext(Dispatchers.Default) {
+                                calculateSmaBacktest(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer)
+                            } else null
+                            result = computed
+                            message = when {
+                                hasMixedAdjustment -> "回测已阻止：请先统一该股票历史日线的复权口径。"
+                                hasUnknownAdjustment && !confirmUnknownAdjustment -> "回测已阻止：请核对并确认未知复权口径的数据。"
+                                computed == null -> "回测无法运行：周期需为短线2–120、长线3–250且短线小于长线；资金1000–10亿元；佣金0–1000基点、最低佣金0–1000元、印花税0–100基点、过户费0–10基点、滑点0–500基点，并确保样本足够。"
+                                else -> ""
+                            }
+                        }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
+                }, enabled = historyLoaded, modifier = Modifier.fillMaxWidth()) { Text("运行双均线回测") }
                 OutlinedButton(onClick = {
                     result = null
                     val s = shortPeriod.toIntOrNull() ?: 0
@@ -303,14 +314,23 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     val transfer = transferFeeBps.toDoubleOrNull() ?: -1.0
                     val validInputs = s in 2..120 && l in 3..250 && s < l && cash.isFinite() && cash in 1000.0..1000000000.0 && fee.isFinite() && fee in 0.0..1000.0 && slip.isFinite() && slip in 0.0..500.0 && minFee.isFinite() && minFee in 0.0..1000.0 && stamp.isFinite() && stamp in 0.0..100.0 && transfer.isFinite() && transfer in 0.0..10.0
                     val dataGatePassed = !hasMixedAdjustment && (!hasUnknownAdjustment || confirmUnknownAdjustment)
-                    walkForwardResult = if (validInputs && dataGatePassed) calculateWalkForward(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer) else null
-                    message = when {
-                        hasMixedAdjustment -> "滚动验证已阻止：请先统一该股票历史日线的复权口径。"
-                        hasUnknownAdjustment && !confirmUnknownAdjustment -> "滚动验证已阻止：请先确认数据复权口径。"
-                        walkForwardResult == null -> "滚动样本外验证至少需要 60 个测试交易日，并提供足够的前置均线历史；请检查样本长度、交易成本参数和数据口径。"
-                        else -> ""
+                    if (!historyLoaded) {
+                        message = "历史行情仍在加载，请稍后再运行。"
+                    } else {
+                        scope.launch {
+                            val computed = if (validInputs && dataGatePassed) withContext(Dispatchers.Default) {
+                                calculateWalkForward(selectedBars, s, l, cash, fee, slip, minFee, stamp, transfer)
+                            } else null
+                            walkForwardResult = computed
+                            message = when {
+                                hasMixedAdjustment -> "滚动验证已阻止：请先统一该股票历史日线的复权口径。"
+                                hasUnknownAdjustment && !confirmUnknownAdjustment -> "滚动验证已阻止：请先确认数据复权口径。"
+                                computed == null -> "滚动样本外验证至少需要 60 个测试交易日，并提供足够的前置均线历史；请检查样本长度、交易成本参数和数据口径。"
+                                else -> ""
+                            }
+                        }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("运行三段滚动样本外验证") }
+                }, enabled = historyLoaded, modifier = Modifier.fillMaxWidth()) { Text("运行三段滚动样本外验证") }
                 result?.let { r ->
                     Text("回测结果", color = Color.White, fontWeight = FontWeight.Bold)
                     BacktestMetric("期末资产", r.finalEquity, false)
