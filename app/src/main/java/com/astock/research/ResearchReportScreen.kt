@@ -1,0 +1,175 @@
+package com.astock.research
+
+import android.content.SharedPreferences
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+internal fun ResearchReportScreen(prefs: SharedPreferences) {
+    val context = LocalContext.current
+    var message by remember { mutableStateOf("") }
+    val memoCount = runCatching { JSONArray(prefs.getString("research_memos", "[]") ?: "[]").length() }.getOrDefault(0)
+    val tradeCount = runCatching { JSONArray(prefs.getString("trade_journal", "[]") ?: "[]").length() }.getOrDefault(0)
+    val quoteCount = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]").length() }.getOrDefault(0)
+    val historyCount = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]").length() }.getOrDefault(0)
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) runCatching {
+            val report = buildLocalReportText(prefs)
+            val pdf = PdfDocument()
+            val pageWidth = 595
+            val pageHeight = 842
+            val margin = 42f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = 11f
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.DKGRAY
+                textSize = 9f
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+            var pageNumber = 1
+            var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            var canvas = page.canvas
+            var y = 52f
+            canvas.drawText("A股智能投研终端 · 本地研究报告", margin, 30f, headerPaint)
+
+            fun nextPage() {
+                pdf.finishPage(page)
+                pageNumber++
+                page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                canvas = page.canvas
+                y = 52f
+                canvas.drawText("A股智能投研终端 · 本地研究报告（续）", margin, 30f, headerPaint)
+            }
+
+            report.split("\n").forEach { paragraph ->
+                if (paragraph.isBlank()) {
+                    y += 9f
+                } else {
+                    val chars = paragraph.toCharArray()
+                    var offset = 0
+                    while (offset < chars.size) {
+                        if (y > pageHeight - 48f) nextPage()
+                        val count = paint.breakText(chars, offset, chars.size - offset, true, pageWidth - margin * 2, null)
+                            .coerceAtLeast(1)
+                        canvas.drawText(String(chars, offset, count), margin, y, paint)
+                        offset += count
+                        y += 17f
+                    }
+                }
+            }
+            pdf.finishPage(page)
+            context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) } ?: error("无法写入 PDF 文件")
+            pdf.close()
+            message = "PDF 研究报告导出成功。"
+        }.onFailure { message = "导出失败：${it.message ?: "未知错误"}" }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text("研究报告导出", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Text("把本机已保存的研究资料整理为 PDF 文件，方便归档和分享。", color = Color(0xFF9EADBF), fontSize = 11.sp)
+        ReportCount("研究档案", memoCount)
+        ReportCount("交易流水", tradeCount)
+        ReportCount("行情快照", quoteCount)
+        ReportCount("历史日线", historyCount)
+        Button(onClick = { exportLauncher.launch("A股智能投研报告_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.pdf") },
+            modifier = Modifier.fillMaxWidth()) { Text("导出本地研究报告 PDF") }
+        if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 12.sp)
+        Text("报告可能包含你保存的投资逻辑、交易流水、估值假设和行情文件信息。导出后请妥善保管，分享前检查是否包含个人敏感信息。", color = Color(0xFFFFB36B), fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun ReportCount(title: String, count: Int) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, color = Color(0xFF9EADBF), fontSize = 12.sp)
+            Text("${count} 条", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private fun buildLocalReportText(prefs: SharedPreferences): String {
+    val out = StringBuilder()
+    out.append("A股智能投研终端 - 本地研究报告\n")
+    out.append("生成时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())).append("\n\n")
+    out.append("一、结构化研究档案\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("research_memos", "[]") ?: "[]")
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            out.append("\n").append(o.optString("name")).append("（").append(o.optString("code")).append("）")
+                .append(" · ").append(o.optString("horizon")).append(" · ").append(o.optString("status")).append("\n")
+            listOf("核心逻辑" to "thesis", "催化剂" to "catalysts", "主要风险" to "risks",
+                "跟踪指标" to "metrics", "逻辑失效条件" to "invalidation").forEach { (label, key) ->
+                out.append(label).append("：").append(o.optString(key)).append("\n")
+            }
+            out.append("更新时间：").append(o.optString("updatedAt")).append("\n")
+        }
+    }.onFailure { out.append("研究档案读取失败：").append(it.message).append("\n") }
+
+    out.append("\n二、交易流水\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("trade_journal", "[]") ?: "[]")
+        val rows = (0 until a.length()).map { a.getJSONObject(it) }.sortedBy { it.optString("date") }
+        rows.forEach { o ->
+            out.append(o.optString("date")).append(" ").append(o.optString("side")).append(" ")
+                .append(o.optString("name")).append("（").append(o.optString("code")).append("） ")
+                .append(o.optLong("shares")).append(" 股 @ ").append(o.optDouble("price")).append(" 元；费用 ")
+                .append(o.optDouble("fees")).append(" 元；备注：").append(o.optString("note")).append("\n")
+        }
+    }.onFailure { out.append("交易流水读取失败：").append(it.message).append("\n") }
+
+    out.append("\n三、导入行情快照\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]")
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            out.append(o.optString("name")).append("（").append(o.optString("code")).append("）：")
+                .append(o.optDouble("price")).append(" 元；涨跌幅：").append(o.optString("changePercent"))
+                .append("；时间：").append(o.optString("asOf")).append("；来源：").append(o.optString("source")).append("\n")
+        }
+    }.onFailure { out.append("行情快照读取失败：").append(it.message).append("\n") }
+
+    out.append("\n四、DCF 估值输入假设\n")
+    out.append("FCFF（万元）：").append(prefs.getString("dcf_fcff", "未设置")).append("\n")
+    out.append("FCFF 增长率（%）：").append(prefs.getString("dcf_growth", "未设置")).append("\n")
+    out.append("WACC（%）：").append(prefs.getString("dcf_wacc", "未设置")).append("\n")
+    out.append("永续增长率（%）：").append(prefs.getString("dcf_terminal", "未设置")).append("\n")
+    out.append("净现金（万元）：").append(prefs.getString("dcf_netcash", "未设置")).append("\n")
+    out.append("摊薄股数（万股）：").append(prefs.getString("dcf_shares", "未设置")).append("\n")
+
+    out.append("\n五、历史日线数据概况\n")
+    runCatching {
+        val a = JSONArray(prefs.getString("historical_bars", "[]") ?: "[]")
+        val groups = (0 until a.length()).map { a.getJSONObject(it) }.groupBy { it.optString("code") }
+        groups.forEach { (code, rows) ->
+            val dates = rows.map { it.optString("date") }.sorted()
+            out.append(code).append("：").append(rows.size).append(" 条；")
+                .append(dates.firstOrNull() ?: "").append(" 至 ").append(dates.lastOrNull() ?: "").append("\n")
+        }
+    }.onFailure { out.append("历史日线读取失败：").append(it.message).append("\n") }
+
+    out.append("\n数据边界与免责声明\n")
+    out.append("本报告由用户本地输入和导入的数据生成。未接入经授权的实时行情、完整财务数据或公告自动同步。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源和隐私内容。\n")
+    return out.toString()
+}
