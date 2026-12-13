@@ -99,6 +99,13 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
         all.associateWith{sector->names.takeWhile{sector in it}.size}
     }
     val latestStocks=stocksByDate[date].orEmpty()
+    val conceptStats=remember(latestStocks){
+        latestStocks.flatMap{stock->stock.concepts.map{it to stock}}
+            .groupBy({it.first},{it.second})
+            .map{(tag,rows)->tag to rows.distinctBy{it.code}}
+            .sortedByDescending{it.second.map{row->row.change}.average()}
+    }
+
     val leaders=latestStocks.filter{it.change>=3.0 || (it.change>0 && it.volumeRatio>=1.8 && it.aboveMa20==true)}
         .sortedByDescending{it.change}
     val followers=latestStocks.filter{it !in leaders && it.change>0 && (it.volumeRatio>=1.2 || it.aboveMa20==true)}
@@ -147,6 +154,21 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
                     Text("平均涨跌 ${"%+.2f".format(sector.averageReturn)}% · 上涨 ${sector.advancers}/${sector.samples} · 连续前五 ${streak} 个观察日",color=Color.White,fontSize=11.sp)
                     Text("量比 ${if(sector.averageVolume>0)"%.2f倍".format(sector.averageVolume) else "暂无"} · MA20 ${sector.aboveMa20}/${sector.ma20Samples} 有效样本",color=Color(0xFFB7C4D5),fontSize=10.sp)
                     if(sector.leaders.isNotEmpty())Text("板块领涨：${sector.leaders.joinToString("、"){ "${it.name} ${"%+.2f".format(it.change)}%" }}",color=Color(0xFF9EADBF),fontSize=10.sp)
+                }
+            }
+        }
+        item{Text("概念轮动 · 当日强度前10",color=Color.White,fontWeight=FontWeight.Bold)}
+        item{
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                conceptStats.take(10).forEachIndexed{index,entry->
+                    val rows=entry.second
+                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF1B293B))){
+                        Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                            Text((index+1).toString()+". "+entry.first,color=Color(0xFF55C2A5),fontWeight=FontWeight.Bold)
+                            Text("平均涨跌 "+"%+.2f".format(rows.map{it.change}.average())+"% · 上涨 "+rows.count{it.change>0}+"/"+rows.size,color=Color.White,fontSize=11.sp)
+                            Text("领涨："+rows.sortedByDescending{it.change}.take(2).joinToString("、"){it.name+" "+"%+.2f".format(it.change)+"%"},color=Color(0xFF9EADBF),fontSize=10.sp)
+                        }
+                    }
                 }
             }
         }
