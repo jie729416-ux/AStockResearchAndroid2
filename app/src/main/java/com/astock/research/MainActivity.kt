@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +52,8 @@ private fun ResearchApp() {
     val prefs = remember { context.getSharedPreferences("astock_local", 0) }
     var page by remember { mutableStateOf("总览") }
     var query by remember { mutableStateOf("") }
+    var selectedSector by remember { mutableStateOf("全部") }
+    var minScore by remember { mutableFloatStateOf(0f) }
     var current by remember { mutableStateOf(stocks.first()) }
     var customStocks by remember { mutableStateOf(prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
         val parts = row.split("\\t")
@@ -81,7 +85,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("离线研究工作台 · 0.8.0", color = Muted, fontSize = 12.sp)
+                    Text("离线研究工作台 · 1.1.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -93,14 +97,36 @@ private fun ResearchApp() {
             when (page) {
                 "总览" -> Overview(watch.size, notes.isNotBlank(), alerts.isNotBlank()) { page = it }
                 "股票库", "选股" -> {
+                    val sectors = listOf("全部") + allStocks.map { it.sector }.distinct().sorted()
+                    val candidates = allStocks.filter { stock ->
+                        (query.isBlank() || stock.code.contains(query) || stock.name.contains(query)) &&
+                        (page != "选股" || selectedSector == "全部" || stock.sector == selectedSector)
+                    }
+                    val results = candidates.filter { stock ->
+                        val keys = listOf("fundamental", "growth", "valuation", "trend", "sentiment")
+                        val weights = listOf(0.25f, 0.20f, 0.20f, 0.20f, 0.15f)
+                        val score = keys.indices.sumOf { i ->
+                            (prefs.getFloat("score_${stock.code}_${keys[i]}", 50f) * weights[i]).toDouble()
+                        }.toFloat()
+                        page != "选股" || score >= minScore
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("股票库 · ${allStocks.size} 只（含自定义）", color = Muted, fontSize = 12.sp)
+                        Text(if (page == "选股") "条件选股 · ${results.size} 只符合" else "股票库 · ${allStocks.size} 只", color = Muted, fontSize = 12.sp)
                         TextButton(onClick = { showAddStock = true }) { Text("＋ 添加股票", color = Accent) }
                     }
                     OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("输入股票代码或名称") }, singleLine = true)
-                    Spacer(Modifier.height(8.dp))
+                    if (page == "选股") {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sectors.forEach { sector ->
+                                FilterChip(selected = selectedSector == sector, onClick = { selectedSector = sector }, label = { Text(sector) })
+                            }
+                        }
+                        Text("手动综合评分不低于：${minScore.toInt()} 分", color = Color.White, fontSize = 12.sp)
+                        Slider(value = minScore, onValueChange = { minScore = it }, valueRange = 0f..100f)
+                        Text("未填写的研究评分按 50 分计算；筛选仅使用本机手动评分。", color = Muted, fontSize = 11.sp)
+                    }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(allStocks.filter { query.isBlank() || it.code.contains(query) || it.name.contains(query) }) { stock ->
+                        items(results) { stock ->
                             StockCard(stock, watch.contains(stock.code), { current = stock; page = "研究" }, {
                                 watch = if (watch.contains(stock.code)) watch - stock.code else watch + stock.code
                                 prefs.edit().putStringSet("watch", watch).apply()
