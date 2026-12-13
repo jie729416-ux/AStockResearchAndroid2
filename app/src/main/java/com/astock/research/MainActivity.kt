@@ -217,9 +217,9 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("研究工作台 · 3.42.5", color = Muted, fontSize = 12.sp)
+                    Text("研究工作台 · 3.43.0", color = Muted, fontSize = 12.sp)
                 }
-                Text("● 本地研究 · 自动后台更新", color = Accent, fontSize = 12.sp)
+                Text("● 联网看盘 · 前台自动刷新", color = Accent, fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -346,7 +346,7 @@ private fun ResearchApp() {
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
                 }
-                "行情" -> QuoteImportScreen(prefs)
+                "行情" -> LiveMarketScreen(allStocks, watch) { current = it; page = "研究" }
                 "K线" -> KLineScreen(prefs, current.code)
                 "数据源" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("数据源管理", color = Color.White, fontWeight = FontWeight.Bold)
