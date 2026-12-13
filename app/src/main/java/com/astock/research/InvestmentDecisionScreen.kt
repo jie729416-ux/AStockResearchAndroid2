@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,7 @@ private data class DecisionRow(
 
 @Composable
 internal fun InvestmentDecisionScreen(prefs: SharedPreferences) {
+     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var horizon by remember { mutableIntStateOf(20) }
@@ -40,7 +42,7 @@ internal fun InvestmentDecisionScreen(prefs: SharedPreferences) {
             val p = raw.split("\\t")
             if (p.size >= 3 && p[0].matches(Regex("\\d{6}"))) identities[p[0]] = p[1] to p[2]
         }
-        val a = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val a = runCatching { JSONArray(HistoricalBarStore.from(context).readAllJson(prefs)) }.getOrDefault(JSONArray())
         val grouped = (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             val code = o.optString("code"); val date = o.optString("date")
