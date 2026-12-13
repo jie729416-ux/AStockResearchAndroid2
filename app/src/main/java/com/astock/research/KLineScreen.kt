@@ -191,7 +191,7 @@ private fun CandleChart(bars:List<KPoint>,ma5:List<Double?>,ma10:List<Double?>,m
             val x=left+step*(i+0.5f); val color=if(b.close>=b.open)up else down
             drawLine(color,androidx.compose.ui.geometry.Offset(x,y(b.high)),androidx.compose.ui.geometry.Offset(x,y(b.low)),1.5f)
             val topY=min(y(b.open),y(b.close)); val botY=max(y(b.open),y(b.close))
-            drawRect(color,androidx.compose.ui.Offset(x-candleW/2,topY),androidx.compose.ui.Size(candleW,(botY-topY).coerceAtLeast(2f)))
+            drawRect(color,androidx.compose.ui.geometry.Offset(x-candleW/2,topY),androidx.compose.ui.Size(candleW,(botY-topY).coerceAtLeast(2f)))
         }
         fun line(values:List<Double?>,color:Color,width:Float=2f) {
             val path=Path(); var started=false
