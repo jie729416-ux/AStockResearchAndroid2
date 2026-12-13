@@ -27,7 +27,7 @@ private data class HistoricalImportResult(val bars: List<HistoricalBar>, val ski
 private data class BacktestResult(
     val finalEquity: Double, val returnPct: Double, val annualizedPct: Double,
     val maxDrawdownPct: Double, val completedTrades: Int, val openShares: Long,
-    val feeTotal: Double, val bars: Int, val winRatePct: Double, val profitFactor: Double?, val grossProfit: Double, val grossLoss: Double
+    val feeTotal: Double, val slippageTotal: Double, val bars: Int, val winRatePct: Double, val profitFactor: Double?, val grossProfit: Double, val grossLoss: Double
 )
 
 private fun calculateSmaBacktest(
@@ -43,6 +43,7 @@ private fun calculateSmaBacktest(
     var shares = 0L
     var completed = 0
     var fees = 0.0
+    var slippageCosts = 0.0
     var entryCost = 0.0
     var grossProfit = 0.0
     var grossLoss = 0.0
@@ -65,6 +66,7 @@ private fun calculateSmaBacktest(
                 val buyShares = lots * 100
                 if (buyShares > 0) {
                     val notional = buyShares * executionPrice
+                    slippageCosts += buyShares * (executionPrice - executionOpen)
                     val fee = notional * commission
                     cash -= notional + fee
                     shares = buyShares
@@ -74,6 +76,7 @@ private fun calculateSmaBacktest(
             } else if (shares > 0 && previousShort >= previousLong && currentShort < currentLong) {
                 val executionPrice = executionOpen * (1 - slippage)
                 val notional = shares * executionPrice
+                slippageCosts += shares * (executionOpen - executionPrice)
                 val fee = notional * commission
                 cash += notional - fee
                 fees += fee
@@ -91,7 +94,7 @@ private fun calculateSmaBacktest(
     val finalEquity = cash + shares * bars.last().close
     val returnPct = (finalEquity / initialCash - 1) * 100
     val annualized = if (bars.size > 1 && finalEquity > 0) (Math.pow(finalEquity / initialCash, 252.0 / (bars.size - 1)) - 1) * 100 else -100.0
-    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, bars.size, if (completed > 0) wins * 100.0 / completed else 0.0, if (grossLoss > 0) grossProfit / grossLoss else null, grossProfit, grossLoss)
+    return BacktestResult(finalEquity, returnPct, annualized, maxDrawdown, completed, shares, fees, slippageCosts, bars.size, if (completed > 0) wins * 100.0 / completed else 0.0, if (grossLoss > 0) grossProfit / grossLoss else null, grossProfit, grossLoss)
 }
 
 @Composable
@@ -185,14 +188,17 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     BacktestMetric("最大回撤", r.maxDrawdownPct, true)
                     BacktestMetric("已完成交易次数", r.completedTrades.toDouble(), false, false, true)
                     BacktestMetric("累计佣金", r.feeTotal, false)
+                    BacktestMetric("估算滑点成本", r.slippageTotal, false)
+                    BacktestMetric("佣金+滑点成本", r.feeTotal + r.slippageTotal, false)
                     BacktestMetric("已完成交易胜率", r.winRatePct, true)
                     Text("盈利因子：" + (r.profitFactor?.let { fmtBt(it) } ?: "无亏损交易或无完整交易") + " · 毛盈利 ¥" + fmtBt(r.grossProfit) + " · 毛亏损 ¥" + fmtBt(r.grossLoss), color = Color(0xFF9EADBF), fontSize = 10.sp)
                     BacktestMetric("期末持股", r.openShares.toDouble(), false, false, true)
                     if (r.completedTrades == 0) Text("当前样本没有完成买卖闭环，胜率和盈利因子不可用。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                    else if (r.completedTrades < 30) Text("样本不足：仅 ${r.completedTrades} 笔已完成交易，胜率和盈利因子容易受个别交易影响；建议至少 30 笔，并进一步做样本外验证。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     if (r.openShares > 0) Text("期末仍持仓；区间收益含未实现盈亏，但胜率/盈利因子仅统计已完成交易。", color = Color(0xFFFFB36B), fontSize = 10.sp)
-                    Text("样本日数：${r.bars}；年化按 252 个交易日近似。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                    Text("样本日数：${r.bars}；最大回撤按每日收盘权益相对历史峰值计算；年化按 252 个交易日近似，未校正缺失交易日。", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 }
-                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点。未计印花税、过户费、分红、复权、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
+                Text("策略规则：短均线上穿长均线后，于下一交易日开盘买入；下穿后于下一交易日开盘卖出。按 100 股整数手，使用用户输入的佣金和滑点，并分别估算两项成本。未计印花税、过户费、分红、复权、停牌、涨跌停成交限制和资金闲置收益。历史回测不代表未来表现。", color = Color(0xFFFFB36B), fontSize = 10.sp)
             }
         }
     }
