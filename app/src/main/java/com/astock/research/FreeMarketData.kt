@@ -89,6 +89,9 @@ internal object FreeEastMoneyClient {
             if (page <= 200) Thread.sleep(600)
         }
         if (output.isEmpty()) throw IllegalStateException("免费证券列表为空，可能被限流或接口变更")
+        if (expected != Int.MAX_VALUE && output.size < expected) {
+            throw IllegalStateException("证券列表分页不完整：已获取 ${output.size}/$expected，只保存完整清单后才开始下载")
+        }
         return output.entries.map { it.key to it.value }.sortedBy { it.first }
     }
 
