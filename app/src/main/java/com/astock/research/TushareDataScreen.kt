@@ -138,6 +138,31 @@ internal object TushareHttpClient {
         }
     }
 
+    internal fun fetchMarketDaily(token: String, tradeDate: String): Map<String, List<TushareDailyBar>> {
+        require(tradeDate.matches(Regex("\\d{8}"))) { "交易日期必须为 YYYYMMDD" }
+        val data = requestData("daily", token, JSONObject().put("trade_date", tradeDate),
+            "ts_code,trade_date,open,high,low,close,vol,pct_chg")
+        val fields = data.optJSONArray("fields") ?: return emptyMap()
+        val items = data.optJSONArray("items") ?: return emptyMap()
+        val index = (0 until fields.length()).associate { fields.getString(it) to it }
+        fun col(name: String) = index[name] ?: -1
+        val codeIdx = col("ts_code"); val dateIdx = col("trade_date")
+        val openIdx = col("open"); val highIdx = col("high"); val lowIdx = col("low")
+        val closeIdx = col("close"); val volIdx = col("vol"); val pctIdx = col("pct_chg")
+        if (listOf(codeIdx, dateIdx, openIdx, highIdx, lowIdx, closeIdx, volIdx).any { it < 0 }) {
+            throw IllegalStateException("全市场日线响应缺少必要字段")
+        }
+        return (0 until items.length()).mapNotNull { i ->
+            val row = items.getJSONArray(i)
+            val code = row.optString(codeIdx).substringBefore(".")
+            val rawDate = row.optString(dateIdx)
+            val o = row.optDouble(openIdx, Double.NaN); val h = row.optDouble(highIdx, Double.NaN)
+            val l = row.optDouble(lowIdx, Double.NaN); val close = row.optDouble(closeIdx, Double.NaN)
+            val volume = row.optDouble(volIdx, 0.0).toLong()
+            if (!code.matches(Regex("\\d{6}")) || rawDate.length != 8 || o.isNaN() || h.isNaN() || l.isNaN() || close.isNaN() || o <= 0 || h < maxOf(o, close) || l > minOf(o, close) || l <= 0) null
+            else code to TushareDailyBar(rawDate.substring(0, 4) + "-" + rawDate.substring(4, 6) + "-" + rawDate.substring(6, 8), o, h, l, close, volume, if (pctIdx >= 0 && !row.isNull(pctIdx)) row.optDouble(pctIdx) else null)
+        }.groupBy({ it.first }, { it.second }).mapValues { (_, bars) -> bars.distinctBy { it.date }.sortedBy { it.date } }
+    }
     internal fun fetchRealtimeMinutes(token: String, code: String, frequency: String): List<JSONObject> {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
@@ -429,6 +454,36 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
         }
     }
 
+    fun persistMarketBars(rows: Map<String, List<TushareDailyBar>>) {
+        val oldBars = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val barMap = linkedMapOf<String, JSONObject>()
+        for (i in 0 until oldBars.length()) { val o = oldBars.optJSONObject(i) ?: continue; barMap[o.optString("code") + "-" + o.optString("date")] = o }
+        val fetchedAt = System.currentTimeMillis()
+        rows.forEach { (stockCode, bars) -> bars.forEach { b ->
+            barMap[stockCode + "-" + b.date] = JSONObject().put("code", stockCode).put("date", b.date)
+                .put("open", b.open).put("high", b.high).put("low", b.low).put("close", b.close).put("volume", b.volume)
+                .put("source", "Tushare Pro").put("sourceApi", "daily").put("adjustment", "未复权").put("fetchedAt", fetchedAt)
+        } }
+        val merged = JSONArray()
+        barMap.values.sortedWith(compareBy<JSONObject> { it.optString("code") }.thenBy { it.optString("date") }).forEach { merged.put(it) }
+        val manifest = runCatching { JSONObject(prefs.getString("daily_data_manifest", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        rows.forEach { (stockCode, bars) -> manifest.put(stockCode, JSONObject().put("source", "Tushare Pro").put("sourceApi", "daily")
+            .put("adjustment", "未复权").put("fetchedAt", fetchedAt).put("rowsReceived", bars.size)
+            .put("fromDate", bars.minOfOrNull { it.date } ?: "").put("toDate", bars.maxOfOrNull { it.date } ?: "")) }
+        val quoteArray = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val quoteMap = linkedMapOf<String, JSONObject>()
+        for (i in 0 until quoteArray.length()) { val o = quoteArray.optJSONObject(i) ?: continue; quoteMap[o.optString("code")] = o }
+        rows.forEach { (stockCode, bars) ->
+            val latest = bars.maxByOrNull { it.date } ?: return@forEach
+            val old = quoteMap[stockCode]
+            quoteMap[stockCode] = JSONObject().put("code", stockCode).put("name", old?.optString("name")?.takeIf { !it.isNullOrBlank() } ?: stockCode)
+                .put("price", latest.close).put("changePercent", latest.pctChange ?: JSONObject.NULL)
+                .put("asOf", latest.date + " 收盘").put("source", "Tushare Pro 全市场日线（盘后）")
+        }
+        val quotes = JSONArray(); quoteMap.values.forEach { quotes.put(it) }
+        check(prefs.edit().putString("historical_bars", merged.toString()).putString("daily_data_manifest", manifest.toString())
+            .putString("manual_quotes", quotes.toString()).commit()) { "本地存储失败，可能是历史数据量过大" }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Tushare Pro 日线接入", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Text("官方 HTTPS API · 用户自己的 Token · 直接从手机请求，不经过本应用服务器", color = Color(0xFF9EADBF), fontSize = 11.sp)
@@ -642,9 +697,31 @@ internal fun TushareDataScreen(prefs: SharedPreferences, onStockMasterUpdated: (
             }
         }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("批量同步日线（按自选股列表）") }
 
+        Button(onClick = {
+            val encrypted = securePrefs.getString("token_enc", null)
+            val requestedDate = endDate
+            if (encrypted.isNullOrBlank()) message = "请先保存自己的 Tushare Token。" 
+            else if (!requestedDate.matches(Regex("\\d{8}"))) message = "请在结束日期栏输入交易日 YYYYMMDD。"
+            else {
+                isLoading = true; message = "正在按交易日获取全市场A股日线…"
+                Thread {
+                    val result = runCatching {
+                        val rows = TushareHttpClient.fetchMarketDaily(TushareTokenVault.decrypt(encrypted), requestedDate)
+                        if (rows.isNotEmpty()) persistMarketBars(rows)
+                        rows
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { rows -> message = if (rows.isEmpty()) "该日期没有返回全市场日线；请确认是交易日及 daily 接口权限。" else "全市场日线同步成功：" + rows.size + " 只股票、" + rows.values.sumOf { it.size } + " 条记录，日期 " + requestedDate + "。" }
+                            .onFailure { message = "全市场日线同步失败：" + (it.message ?: "权限、积分、网络或存储空间不足") }
+                        isLoading = false
+                    }
+                }.start()
+            }
+        }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text("按交易日同步全市场A股日线") }
+
         if (tokenConfigured) Text("Token 状态：已加密保存于本机 Android Keystore。", color = Color(0xFF55C2A5), fontSize = 10.sp)
         if (message.isNotBlank()) Text(message, color = if (message.startsWith("请求失败") || message.startsWith("保存失败")) Color(0xFFFFB36B) else Color(0xFF55C2A5), fontSize = 11.sp)
-        Text("当前接入范围：daily 未复权日线，通常在交易日收盘后入库；成功后自动写入历史日线库，可用于回测，并更新行情快照供预警和风险面板使用。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+        Text("当前接入范围：支持单股/自选批量历史 daily，以及按交易日获取全市场A股日线快照；均为未复权数据，通常在交易日收盘后入库。全市场快照用于行业广度、市场状态与选股观察，不等于实时行情；多次同步会增加本地存储占用。", color = Color(0xFF9EADBF), fontSize = 10.sp)
         Text("权限与合规：非复权日线 120 积分起；全量股票基础信息与单只股票财务指标至少 2000 积分；全市场季度财务指标接口需 5000 积分，公告另需单独权限。服务协议为个人、非商业、不可转让许可；不得分享 Token 或转售/公开分发数据。请在 Tushare 官方账户核对当前权限和协议。", color = Color(0xFFFFB36B), fontSize = 10.sp)
         Text("注意：盘中实时日线 rt_k 需单独开通“A股日线RT”权限（官方权限表列示 200 元/月）；分钟级 rt_min 另需“A股分钟RT”权限（官方列示 1000 元/月），本应用不会自动订购。仅在你主动点击时请求，不会后台自动刷新。", color = Color(0xFF9EADBF), fontSize = 10.sp)
     }
