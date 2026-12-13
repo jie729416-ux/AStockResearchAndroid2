@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +28,7 @@ private fun rotationDateKey(value:String)=value.filter{it.isDigit()}.take(8).ifB
 
 @Composable
 internal fun RotationTrackerScreen(prefs:SharedPreferences) {
+    val context=LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var selectedDate by remember { mutableStateOf("") }
     var dateMenu by remember { mutableStateOf(false) }
@@ -49,7 +51,7 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
         }.groupBy({it.first},{it.second}).mapValues{it.value.distinct().sorted()}
     }
     val series=remember(refresh) {
-        val a=runCatching{JSONArray(prefs.getString("historical_bars","[]")?:"[]")}.getOrDefault(JSONArray())
+        val a=runCatching{JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))}.getOrDefault(JSONArray())
         (0 until a.length()).mapNotNull{i->
             val o=a.optJSONObject(i)?:return@mapNotNull null
             val code=o.optString("code");val date=o.optString("date")
