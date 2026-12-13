@@ -55,7 +55,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 val o = a.getJSONObject(i)
                 QualityBar(o.optString("code"), o.optString("date"), o.optDouble("open", Double.NaN),
                     o.optDouble("high", Double.NaN), o.optDouble("low", Double.NaN),
-                    o.optDouble("close", Double.NaN), o.optDouble("volume", Double.NaN))
+                    o.optDouble("close", Double.NaN), o.optDouble("volume", Double.NaN), o.optString("source"))
             }
         }.getOrDefault(emptyList())
     }
@@ -162,11 +162,6 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                     QualityMetric("行情快照", snapshots.size.toString(), Modifier.weight(1f))
                     QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
                     QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
-                    QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
-                    QualityMetric("重复", duplicates.toString(), Modifier.weight(1f), duplicates > 0)
                 }
                 OutlinedButton(onClick = { refreshKey++ }, modifier = Modifier.fillMaxWidth()) { Text("重新检查本地数据") }
                 if (bars.isEmpty() && snapshots.isEmpty()) Text("暂无可检查数据。请先导入历史日线或行情快照。", color = Color(0xFFFFB36B), fontSize = 11.sp)
