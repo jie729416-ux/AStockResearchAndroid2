@@ -326,6 +326,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                     wf.folds.forEach { fold ->
                         Text("${fold.label}：${fold.startDate} 至 ${fold.endDate}", color = Color(0xFFB7C4D5), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                         Text("区间收益 ${fmtBt(fold.result.returnPct)}% · 最大回撤 ${fmtBt(fold.result.maxDrawdownPct)}% · 完成交易 ${fold.result.completedTrades} · 胜率 ${fmtBt(fold.result.winRatePct)}%", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        Text("佣金 ¥${fmtBt(fold.result.feeTotal)} · 印花税 ¥${fmtBt(fold.result.stampDutyTotal)} · 过户费 ¥${fmtBt(fold.result.transferFeeTotal)} · 滑点 ¥${fmtBt(fold.result.slippageTotal)}", color = Color(0xFF9EADBF), fontSize = 10.sp)
                     }
                     if (wf.totalCompletedTrades < 30) Text("样本警告：三段合计仅 ${wf.totalCompletedTrades} 笔完整交易，统计不稳定，不能据此认定策略有效。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                     Text("注意：本验证不进行参数寻优；每段重置资金、不跨段持仓，结果是固定双均线规则的连续时间切片检验，不等于真实组合连续交易，也未解决幸存者偏差、公司行动和全部交易摩擦。", color = Color(0xFFFFB36B), fontSize = 10.sp)
