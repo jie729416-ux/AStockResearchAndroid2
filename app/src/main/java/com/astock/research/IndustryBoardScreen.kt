@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +27,7 @@ private data class IndustryStat(
 
 @Composable
 internal fun IndustryBoardScreen(prefs: SharedPreferences) {
+    val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var dateMenuExpanded by remember { mutableStateOf(false) }
@@ -43,7 +45,7 @@ internal fun IndustryBoardScreen(prefs: SharedPreferences) {
         }.distinctBy { it.code }
     }
     val bars = remember(refresh) {
-        val array = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val array = runCatching { JSONArray(HistoricalBarStore.from(context).readAllJson(prefs)) }.getOrDefault(JSONArray())
         (0 until array.length()).mapNotNull { i ->
             val item = array.optJSONObject(i) ?: return@mapNotNull null
             val code = item.optString("code")
