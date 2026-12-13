@@ -265,12 +265,7 @@ private fun ResearchApp() {
                         })
                     }
                 }
-                "预警" -> Column {
-                    Text("本地预警规则", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("仅保存规则，不会自动读取行情或发送推送。", color = Muted, fontSize = 12.sp)
-                    OutlinedTextField(alerts, { alerts = it; prefs.edit().putString("alerts", it).apply() },
-                        modifier = Modifier.fillMaxWidth().height(190.dp), label = { Text("例如：600519 高于某价格时关注") })
-                }
+                "预警" -> PriceAlertScreen(prefs)
                 "风控" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("单笔风险与仓位估算", color = Color.White, fontWeight = FontWeight.Bold)
                     OutlinedTextField(capital, { capital = it.filter { ch -> ch.isDigit() || ch == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("账户资金（元）") }, singleLine = true)
