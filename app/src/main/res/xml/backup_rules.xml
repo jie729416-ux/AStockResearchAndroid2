@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Android Keystore keys are not restored with app data; never back up encrypted API tokens. -->
+    <exclude domain="sharedpref" path="secure_tushare.xml" />
+</full-backup-content>

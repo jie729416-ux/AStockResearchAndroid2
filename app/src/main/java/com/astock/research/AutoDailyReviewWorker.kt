@@ -75,7 +75,9 @@ internal class AutoDailyReviewWorker(context: Context, params: WorkerParameters)
                 val parts = raw.split("\\t")
                 if (parts.size >= 3 && parts[0].matches(Regex("\\d{6}"))) industries.putIfAbsent(parts[0], parts[2])
             }
-            val latestDate = series.values.flatMap { it.map(Bar::date) }.maxOrNull().orEmpty()
+            // Use the most widely represented latest trading date, rather than one outlier's newest row.
+            val latestDate = series.values.filter { it.size >= 2 }.mapNotNull { it.lastOrNull()?.date }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
             val latest = series.mapNotNull { (code, rows) ->
                 val index = rows.indexOfLast { it.date == latestDate }
                 if (index <= 0) null else {
@@ -118,7 +120,7 @@ internal class AutoDailyReviewWorker(context: Context, params: WorkerParameters)
                 out.append("\n四、风险观察\n")
                 out.append("若上涨家数减少、样本平均涨跌转负或行业表现明显分化，应复核仓位与个股风险；本报告不包含实时行情、资金流、新闻公告语义或完整全市场覆盖。\n")
             }
-            out.append("\n数据边界：报告仅使用本机 SQLite 历史日线、证券行业标签和自选列表。各股票交易日期可能不一致；仅纳入最新共同可用日期的样本，不代表完整 A 股市场。规则统计不构成买卖建议。\n")
+            out.append("\n数据边界：报告仅使用本机 SQLite 历史日线、证券行业标签和自选列表。比较日期取本地股票最新记录中覆盖数最多的交易日；仅纳入该日有数据且有前一交易日记录的股票，不代表完整 A 股市场。规则统计不构成买卖建议。\n")
             val generatedAt = System.currentTimeMillis()
             val report = out.toString()
             val history = runCatching { JSONArray(prefs.getString("auto_daily_review_history", "[]") ?: "[]") }.getOrDefault(JSONArray())

@@ -123,7 +123,7 @@ internal class AutoMarketSyncWorker(
             var requestCount = 0
             var latestTradeDate = ""
             var daysChecked = 0
-            while (daysChecked < 7) {
+            while (daysChecked < 14) {
                 val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
                 if (dayOfWeek != Calendar.SATURDAY && dayOfWeek != Calendar.SUNDAY) {
                     val tradeDate = formatter.format(calendar.time)

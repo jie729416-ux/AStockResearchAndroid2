@@ -186,7 +186,8 @@ internal object FreeMarketDataScheduler {
     fun startFullMarket(context: Context) {
         val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("free_market_full_enabled", true)
-            .putString("free_market_sync_status", "正在准备全市场证券列表").apply()
+            .putString("free_market_sync_status", "正在准备全市场证券列表")
+            .putString("free_market_full_last_error", "").apply()
         val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         val manager = WorkManager.getInstance(context)
@@ -199,7 +200,8 @@ internal object FreeMarketDataScheduler {
     fun retryFullMarket(context: Context) {
         val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("free_market_full_enabled", true)
-            .putString("free_market_sync_status", "正在重新连接行情源并获取证券列表").apply()
+            .putString("free_market_sync_status", "正在重新连接行情源并获取证券列表")
+            .putString("free_market_full_last_error", "").apply()
         val manager = WorkManager.getInstance(context)
         manager.cancelUniqueWork(ONCE_NAME)
         manager.cancelUniqueWork(CONTINUE_NAME)
@@ -263,7 +265,7 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                     .putString("free_market_full_codes", codesJson).putInt("free_market_full_total", refreshedArray.length())
                     .putInt("free_market_full_done", 0).putString("free_market_full_failed_codes", "[]")
                     .putInt("free_market_full_success_count", 0).putInt("free_market_full_rows", 0)
-                    .putString("free_market_full_latest_date", "").commit()
+                    .putString("free_market_full_latest_date", "").putString("free_market_full_last_error", "").commit()
             }
             if (codesJson.isNullOrBlank()) {
                 val cached = prefs.getString("free_market_universe_json", null)
@@ -450,7 +452,7 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
 internal fun FreeMarketDataScreen(context: Context, prefs: android.content.SharedPreferences) {
     var refresh by remember { mutableIntStateOf(0) }
     val status = remember(refresh) { prefs.getString("free_market_sync_status", "尚未同步") ?: "尚未同步" }
-    val lastDate = remember(refresh) { prefs.getString("free_market_sync_latest_date", "") ?: "" }
+    val lastDate = remember(refresh) { prefs.getString("free_market_sync_latest_date", "").orEmpty().ifBlank { prefs.getString("free_market_full_latest_date", "").orEmpty() } }
     val lastSuccess = remember(refresh) { prefs.getLong("free_market_sync_success", 0L) }
     val total = remember(refresh) { prefs.getInt("free_market_full_total", prefs.getInt("free_market_sync_total", 0)) }
     val done = remember(refresh) { prefs.getInt("free_market_full_done", prefs.getInt("free_market_sync_done", 0)) }
@@ -458,7 +460,7 @@ internal fun FreeMarketDataScreen(context: Context, prefs: android.content.Share
     val universeCount = remember(refresh) { prefs.getInt("free_market_universe_count", 0) }
     val success = remember(refresh) { prefs.getInt("free_market_sync_success_count", 0) }
     val failed = remember(refresh) { prefs.getInt("free_market_sync_failed_count", 0) }
-    val rows = remember(refresh) { prefs.getInt("free_market_sync_rows", 0) }
+    val rows = remember(refresh) { prefs.getInt("free_market_full_rows", prefs.getInt("free_market_sync_rows", 0)) }
     val coverage = remember(refresh) { runCatching { HistoricalBarStore.from(context).coverageSummary(prefs, universeCount) }.getOrDefault("本地数据统计暂不可用") }
     val lastTime = if (lastSuccess > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(lastSuccess)) else "暂无"
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
