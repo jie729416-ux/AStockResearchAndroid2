@@ -45,7 +45,7 @@ private fun calculateMarketState(prefs:SharedPreferences, historicalBarsJson:Str
 internal fun MarketPositionScreen(prefs:SharedPreferences){
  val context=LocalContext.current
  var refresh by remember{mutableIntStateOf(0)}
- val historyJson=HistoricalBarStore.from(context).readAllJson(prefs)
+ val historyJson=remember(refresh){HistoricalBarStore.from(context).readAllJson(prefs)}
  val state=remember(refresh,historyJson){calculateMarketState(prefs,historyJson)}
  LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(10.dp)){
   item{
