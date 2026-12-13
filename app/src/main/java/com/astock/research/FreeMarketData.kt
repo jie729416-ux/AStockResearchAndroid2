@@ -290,6 +290,7 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                     store.upsertJson(incoming.toString(), prefs)
                     success++
                     rowsWritten += bars.size
+                    prefs.edit().putString("free_market_full_latest_date", maxOf(prefs.getString("free_market_full_latest_date", "") ?: "", bars.last().date)).apply()
                     failedSet.remove(code)
                 } catch (e: Exception) {
                     failedSet.add(code)
@@ -334,12 +335,13 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
         val success = prefs.getInt("free_market_full_success_count", 0)
         val rows = prefs.getInt("free_market_full_rows", 0)
         val failedCount = failed.length()
+        val latestDate = prefs.getString("free_market_full_latest_date", "") ?: ""
         prefs.edit().putString("free_market_full_codes", universe).putInt("free_market_full_index", 0)
             .putInt("free_market_full_done", total).putBoolean("free_market_full_retry_mode", false)
             .putInt("free_market_full_retry_round", 0).putLong("free_market_full_cycle_complete", System.currentTimeMillis())
             .putString("free_market_sync_status", "全市场本轮完成：证券列表 $total 只；本轮成功 $success 只；失败待下轮补齐 $failedCount 只")
             .putInt("free_market_sync_success_count", success).putInt("free_market_sync_failed_count", failedCount)
-            .putInt("free_market_sync_rows", rows).putString("free_market_coverage", coverage).commit()
+            .putInt("free_market_sync_rows", rows).putString("free_market_coverage", coverage).putString("free_market_sync_latest_date", latestDate).putLong("free_market_sync_success", System.currentTimeMillis()).commit()
         return Result.success()
     }
 
