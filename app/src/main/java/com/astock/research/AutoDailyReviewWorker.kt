@@ -64,7 +64,7 @@ internal class AutoDailyReviewWorker(context: Context, params: WorkerParameters)
                 if (code.matches(Regex("\\d{6}"))) industries[code] = industry
             }
             prefs.getStringSet("custom_stocks", emptySet())?.forEach { raw ->
-                val parts = raw.split("\\\\t")
+                val parts = raw.split("\\t")
                 if (parts.size >= 3 && parts[0].matches(Regex("\\d{6}"))) industries.putIfAbsent(parts[0], parts[2])
             }
             val latestDate = series.values.flatMap { it.map(Bar::date) }.maxOrNull().orEmpty()
