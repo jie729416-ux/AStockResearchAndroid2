@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Indexed local store for historical daily bars.
@@ -98,7 +99,7 @@ internal class HistoricalBarStore private constructor(context: Context) :
     }
 
     @Synchronized
-    fun coverageSummary(prefs: SharedPreferences): String {
+    fun coverageSummary(prefs: SharedPreferences, expectedSecurities: Int = 0): String {
         migrateLegacyIfNeeded(prefs)
         var securities = 0
         var rows = 0
@@ -112,7 +113,8 @@ internal class HistoricalBarStore private constructor(context: Context) :
                 latest = cursor.getString(2).orEmpty()
             }
         }
-        return "$securities 只股票 · $rows 条日线 · 最新 $latest"
+        val coverage = if (expectedSecurities > 0) " · 覆盖率 ${(securities * 100.0 / expectedSecurities).coerceAtMost(100.0).let { String.format(Locale.US, "%.1f", it) }}%（$securities/$expectedSecurities）" else ""
+        return "$securities 只股票 · $rows 条日线 · 最新 $latest$coverage"
     }
 
     @Synchronized
