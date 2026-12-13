@@ -199,7 +199,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("研究工作台 · 3.14.0", color = Muted, fontSize = 12.sp)
+                    Text("研究工作台 · 3.15.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
