@@ -102,7 +102,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 b.code.matches(Regex("\\d{6}")) && parseTradeDate(b.date) != null &&
                     listOf(b.open,b.high,b.low,b.close,b.volume).all { it.isFinite() } &&
                     b.open>0 && b.high>=maxOf(b.open,b.close,b.low) && b.low<=minOf(b.open,b.close,b.high) && b.close>0 && b.volume>=0
-            }
+            }.distinctBy { canonicalTradeDate(it.date) }
             val latest = valid.lastOrNull()
             WatchCoverage(code, masterNames[code] ?: customNames[code] ?: code, rows.size, latest?.let { canonicalTradeDate(it.date) } ?: "暂无",
                 latest?.source?.ifBlank { "来源不明" } ?: "无有效日线", latest?.adjustment?.ifBlank { "复权口径未知" } ?: "—", valid.size)
@@ -125,6 +125,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
         val seen = mutableSetOf<String>()
         val validByCode = bars.filter { it.code.matches(Regex("\\d{6}")) && parseTradeDate(it.date) != null }
             .groupBy { it.code }
+            .mapValues { (_, rows) -> rows.distinctBy { canonicalTradeDate(it.date) } }
         bars.forEach { b ->
             val key = "${b.code}-${canonicalTradeDate(b.date)}"
             if (!seen.add(key)) found += QualityIssue(b.code, b.date, "错误", "同一股票同一日期存在重复记录")
@@ -148,7 +149,11 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                         found += QualityIssue(code, next.date, "复核", "相邻收盘价变化 ${String.format(Locale.CHINA, "%.1f", change)}%，请核对除权、停复牌或数据源")
                     }
                 }
-                val gap = runCatching { ChronoUnit.DAYS.between(parseTradeDate(prev.date), parseTradeDate(next.date)) }.getOrDefault(0)
+                val gap = runCatching {
+                    val previousDate = parseTradeDate(prev.date) ?: return@runCatching 0L
+                    val nextDate = parseTradeDate(next.date) ?: return@runCatching 0L
+                    ChronoUnit.DAYS.between(previousDate, nextDate)
+                }.getOrDefault(0L)
                 if (gap > 7) found += QualityIssue(code, next.date, "复核", "与上一条记录间隔 ${gap} 个自然日，可能缺少交易日数据")
             }
         }
@@ -191,7 +196,7 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 Text("行情数据质量检查", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Text("同时检查本地历史日线与手动导入行情快照；只做规则校验，不代表数据源已被独立认证。", color = Color(0xFF9EADBF), fontSize = 11.sp)
                 val coveredCodes = bars.map { it.code }.distinct().size
-                val latestBarDate = bars.maxOfOrNull { it.date } ?: "暂无"
+                val latestBarDate = bars.mapNotNull { parseTradeDate(it.date) }.maxOrNull()?.toString() ?: "暂无"
                 val unknownSourceRows = bars.count { it.source.isBlank() }
                 val unadjustedRows = bars.count { it.adjustment == "未复权" }
                 val coveredWatch = coverage.count { it.validRows > 0 }
