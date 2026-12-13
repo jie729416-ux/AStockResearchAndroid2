@@ -77,7 +77,8 @@ private fun ResearchApp() {
                         else -> value
                     })
                 }
-                val digest = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }\n                val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 2).put("sha256", digest).put("data", data)
+                val digest = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+                val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 2).put("sha256", digest).put("data", data)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray(Charsets.UTF_8)) }
                     ?: error("无法写入所选文件")
                 backupMessage = "备份导出成功。请妥善保存 JSON 文件。"
@@ -249,7 +250,8 @@ private fun ResearchApp() {
                 "备份" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("本地数据备份与恢复", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("备份包含自选股、自定义股票、五维研究评分、研究笔记和本地预警规则等应用本地设置。", color = Muted, fontSize = 12.sp)
-                    Button(onClick = { exportBackup.launch("A股智能投研终端_本地备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出备份文件（含完整性校验）") }\n                    OutlinedButton(onClick = { exportTemplate.launch("A股股票批量导入模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出股票导入 CSV 模板") }
+                    Button(onClick = { exportBackup.launch("A股智能投研终端_本地备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出备份文件（含完整性校验）") }
+                    OutlinedButton(onClick = { exportTemplate.launch("A股股票批量导入模板.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出股票导入 CSV 模板") }
                     OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("从备份文件恢复") }
                     if (backupMessage.isNotBlank()) Text(backupMessage, color = Accent, fontSize = 12.sp)
                     Text("注意：恢复会覆盖当前应用保存的本地数据。建议先导出当前数据；请只选择可信的备份文件。", color = Color(0xFFFFB36B), fontSize = 12.sp)
