@@ -59,8 +59,9 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
     }
     val dates=remember(series){series.values.flatMap{it.map{b->b.date}}.distinct().sortedByDescending{rotationDateKey(it)}.take(60)}
     val date=selectedDate.takeIf{it in dates}?:dates.firstOrNull().orEmpty()
-    val stocksByDate=remember(masters,series,concepts,dates) {
-        dates.associateWith{day->
+    val analysisDates=dates.filter{rotationDateKey(it)<=rotationDateKey(date)}.take(5)
+    val stocksByDate=remember(masters,series,concepts,analysisDates) {
+        analysisDates.associateWith{day->
             masters.mapNotNull{stock->
                 val rows=series[stock.code]?:return@mapNotNull null
                 val idx=rows.indexOfLast{it.date==day}
@@ -88,10 +89,10 @@ internal fun RotationTrackerScreen(prefs:SharedPreferences) {
         }.sortedByDescending{it.averageReturn}
     }
     val currentStats=remember(stocksByDate,date){sectorStats(date)}
-    val prevDate=dates.firstOrNull{rotationDateKey(it)<rotationDateKey(date)}
+    val prevDate=analysisDates.drop(1).firstOrNull()
     val previousStats=remember(stocksByDate,prevDate){prevDate?.let{sectorStats(it)}.orEmpty()}
     val previousRanks=previousStats.mapIndexed{index,row->row.name to index+1}.toMap()
-    val top5History=dates.filter{rotationDateKey(it)<=rotationDateKey(date)}.take(5)
+    val top5History=analysisDates
     val streaks=remember(stocksByDate,top5History){
         val names=top5History.map{day->sectorStats(day).take(5).map{it.name}.toSet()}
         val all=names.flatten().distinct()
