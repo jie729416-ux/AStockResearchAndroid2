@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class ConceptMember(val code: String, val concept: String)
 private data class ConceptBar(val date: String, val close: Double, val volume: Double)
@@ -36,16 +38,26 @@ internal fun ConceptBoardScreen(prefs: SharedPreferences) {
             if (code.matches(Regex("\\d{6}")) && concept.isNotBlank()) ConceptMember(code, concept) else null
         }.distinctBy { "${it.code}|${it.concept}" }
     }
-    val bars = remember(refresh) {
-        val array = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
-        (0 until array.length()).mapNotNull { i ->
-            val o = array.optJSONObject(i) ?: return@mapNotNull null
-            val code = o.optString("code")
-            val date = o.optString("date")
-            val close = o.optDouble("close", 0.0)
-            val volume = o.optDouble("volume", 0.0)
-            if (code.matches(Regex("\\d{6}")) && date.isNotBlank() && close > 0) code to ConceptBar(date, close, volume) else null
-        }.groupBy { it.first }.mapValues { (_, rows) -> rows.map { it.second }.distinctBy { it.date }.sortedBy { it.date } }
+    var bars by remember { mutableStateOf<Map<String, List<ConceptBar>>>(emptyMap()) }
+    var barsLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh, prefs) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val array = JSONArray(HistoricalBarStore.from(context).readAllJson(prefs))
+                (0 until array.length()).mapNotNull { i ->
+                    val o = array.optJSONObject(i) ?: return@mapNotNull null
+                    val code = o.optString("code")
+                    val date = o.optString("date")
+                    val close = o.optDouble("close", 0.0)
+                    val volume = o.optDouble("volume", 0.0)
+                    if (code.matches(Regex("\\d{6}")) && date.isNotBlank() && close > 0) code to ConceptBar(date, close, volume) else null
+                }.groupBy { it.first }.mapValues { (_, rows) ->
+                    rows.map { it.second }.distinctBy { it.date }.sortedBy { it.date }
+                }
+            }.getOrDefault(emptyMap())
+        }
+        bars = loaded
+        barsLoaded = true
     }
     val stockDays = remember(members, bars) {
         members.mapNotNull { member ->
@@ -86,7 +98,7 @@ internal fun ConceptBoardScreen(prefs: SharedPreferences) {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("概念标签：${members.map { it.concept }.distinct().size} 个", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("成员关系：${members.size} 条 · 覆盖股票：${members.map { it.code }.distinct().size} 只", color = Color(0xFFB7C4D5), fontSize = 11.sp)
+                    Text("成员关系：${members.size} 条 · 覆盖股票：${members.map { it.code }.distinct().size} 只${if (barsLoaded) "" else " · 正在后台读取行情"}", color = Color(0xFFB7C4D5), fontSize = 11.sp)
                     Text("各股票采用各自最近两条日线计算涨跌，日期范围会显示在排名中；跨股票日期不一致会影响可比性。", color = Color(0xFFFFB36B), fontSize = 10.sp)
                 }
             }
