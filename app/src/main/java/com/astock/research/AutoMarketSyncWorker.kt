@@ -121,8 +121,8 @@ internal class AutoMarketSyncWorker(
 
             val fetchedAt = System.currentTimeMillis()
             val incoming = JSONArray()
-            mergedRows.values.forEach { bar ->
-                val code = mergedRows.entries.firstOrNull { it.value === bar }?.key?.substringBefore("-") ?: return@forEach
+            mergedRows.forEach { (key, bar) ->
+                val code = key.substringBefore("-")
                 incoming.put(JSONObject()
                     .put("code", code).put("date", bar.date)
                     .put("open", bar.open).put("high", bar.high).put("low", bar.low)
