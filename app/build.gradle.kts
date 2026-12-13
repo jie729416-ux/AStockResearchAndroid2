@@ -9,8 +9,8 @@ android {
         applicationId = "com.astock.research"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "3.21.0"
+        versionCode = 53
+        versionName = "3.22.0"
     }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.15" }
