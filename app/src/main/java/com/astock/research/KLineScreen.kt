@@ -67,7 +67,7 @@ internal fun KLineScreen(prefs:SharedPreferences,defaultCode:String) {
     var count by remember { mutableStateOf("120") }
     var refresh by remember { mutableIntStateOf(0) }
     var selectedIndex by remember { mutableIntStateOf(-1) }
-    val raw=HistoricalBarStore.from(context).readAllJson(prefs)
+    val raw=remember(refresh){HistoricalBarStore.from(context).readAllJson(prefs)}
     val all=remember(raw,refresh) {
         runCatching {
             val a=JSONArray(raw)
