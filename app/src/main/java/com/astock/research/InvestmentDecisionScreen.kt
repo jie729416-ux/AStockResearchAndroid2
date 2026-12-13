@@ -61,7 +61,7 @@ internal fun InvestmentDecisionScreen(prefs: SharedPreferences) {
             val changes = (lastIndex - 13..lastIndex).map { bars[it].close - bars[it - 1].close }
             val gains = changes.filter { it > 0 }.sum() / changes.size
             val losses = -changes.filter { it < 0 }.sum() / changes.size
-            val rsi = if (losses <= 0) 100.0 else 100.0 - 100.0 / (1.0 + gains / losses)
+            val rsi = if (losses <= 0 && gains <= 0) 50.0 else if (losses <= 0) 100.0 else 100.0 - 100.0 / (1.0 + gains / losses)
             val trueRanges = (lastIndex - 13..lastIndex).map { i ->
                 val previous = bars[i - 1].close
                 max(bars[i].high - bars[i].low, max(abs(bars[i].high - previous), abs(bars[i].low - previous)))
@@ -104,7 +104,7 @@ internal fun InvestmentDecisionScreen(prefs: SharedPreferences) {
         }
         if (filtered.isEmpty()) item { Text("暂无满足条件的有效样本。请同步证券主数据，并导入至少60条有效日线。", color = Color(0xFFFFB36B), fontSize = 12.sp) }
         items(filtered.take(100), key = { it.code }) { row ->
-            val stop = row.close - 2.0 * row.atr
+            val stop = (row.close - 2.0 * row.atr).coerceAtLeast(0.01)
             val target = row.close + 4.0 * row.atr
             val color = when (row.label) { "重点观察" -> Color(0xFF55C2A5); "趋势观察" -> Color(0xFFB7C4D5); else -> Color(0xFFFFB36B) }
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
