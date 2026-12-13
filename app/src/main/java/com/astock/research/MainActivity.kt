@@ -185,7 +185,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "策略选股", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
+    val pages = listOf("总览", "股票库", "选股", "策略选股", "仓位决策", "研究", "研究档案", "事件日历", "财务数据", "估值", "回测", "报告导出", "公告中心", "Tushare接入", "数据质检", "自选", "组合", "交易记录", "收益分析", "组合风控", "预警", "风控", "笔记", "备份", "数据源", "行情", "K线")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -249,6 +249,7 @@ private fun ResearchApp() {
                     }
                 }
                 "策略选股" -> StrategyScreen(prefs)
+                "仓位决策" -> MarketPositionScreen(prefs)
                 "研究档案" -> ResearchMemoScreen(prefs)
                 "事件日历" -> CatalystCalendarScreen(prefs)
                 "财务数据" -> FinancialWorkbenchScreen(prefs)
