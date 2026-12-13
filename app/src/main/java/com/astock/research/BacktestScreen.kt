@@ -249,7 +249,7 @@ private fun parseHistoricalCsv(raw: String): HistoricalImportResult {
             volume >= 0 && high >= maxOf(open, low, close) && low <= minOf(open, high, close)
         if (!valid) skipped++ else {
             val bar = HistoricalBar(code, date!!, open!!, high!!, low!!, close!!, volume!!)
-            val key = "\${code}-\${bar.date}"
+            val key = "${code}-${bar.date}"
             if (unique.containsKey(key)) duplicates++
             unique[key] = bar
         }
