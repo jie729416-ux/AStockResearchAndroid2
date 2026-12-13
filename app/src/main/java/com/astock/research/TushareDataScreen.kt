@@ -67,12 +67,17 @@ private object TushareTokenVault {
     }
 }
 
+internal data class TushareAnnouncement(
+    val annDate: String, val tsCode: String, val code: String, val name: String,
+    val title: String, val url: String, val recTime: String
+)
+
 private data class TushareDailyBar(
     val date: String, val open: Double, val high: Double, val low: Double,
     val close: Double, val volume: Long, val pctChange: Double?
 )
 
-private object TushareHttpClient {
+internal object TushareHttpClient {
     fun fetchDaily(token: String, code: String, start: String, end: String): List<TushareDailyBar> {
         val tsCode = when {
             code.startsWith("92") -> "$code.BJ"
@@ -131,6 +136,39 @@ private object TushareHttpClient {
         } finally {
             connection.disconnect()
         }
+    }
+
+    fun fetchAnnouncements(token: String, code: String, start: String, end: String): List<TushareAnnouncement> {
+        val params = JSONObject().put("start_date", start).put("end_date", end)
+        if (code.isNotBlank()) {
+            val tsCode = when {
+                code.startsWith("92") -> "$code.BJ"
+                code.startsWith("6") || code.startsWith("9") -> "$code.SH"
+                code.startsWith("0") || code.startsWith("2") || code.startsWith("3") -> "$code.SZ"
+                code.startsWith("4") || code.startsWith("8") -> "$code.BJ"
+                else -> throw IllegalArgumentException("暂不支持该股票代码的交易所后缀映射")
+            }
+            params.put("ts_code", tsCode)
+        }
+        val data = requestData("anns_d", token, params, "ann_date,ts_code,name,title,url,rec_time")
+        val fields = data.optJSONArray("fields") ?: return emptyList()
+        val items = data.optJSONArray("items") ?: return emptyList()
+        val index = (0 until fields.length()).associate { fields.getString(it) to it }
+        fun col(name: String) = index[name] ?: -1
+        val annDate = col("ann_date"); val tsCode = col("ts_code"); val name = col("name")
+        val title = col("title"); val url = col("url"); val recTime = col("rec_time")
+        if (listOf(annDate, tsCode, name, title, url).any { it < 0 }) throw IllegalStateException("公告响应缺少必要字段")
+        return (0 until items.length()).mapNotNull { i ->
+            val row = items.getJSONArray(i)
+            val fullCode = row.optString(tsCode)
+            val localCode = fullCode.substringBefore(".")
+            val titleText = row.optString(title)
+            val link = row.optString(url)
+            if (titleText.isNotBlank() && link.startsWith("https://")) {
+                TushareAnnouncement(row.optString(annDate), fullCode, localCode, row.optString(name),
+                    titleText, link, if (recTime >= 0) row.optString(recTime) else "")
+            } else null
+        }.sortedByDescending { it.annDate }
     }
 
     fun fetchStockBasic(token: String): List<Stock> {
