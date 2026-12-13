@@ -172,6 +172,9 @@ internal object FreeMarketDataScheduler {
     }
 
     fun requestNow(context: Context) {
+        context.getSharedPreferences("astock_local", Context.MODE_PRIVATE).edit()
+            .putBoolean("free_market_full_enabled", false).apply()
+        WorkManager.getInstance(context).cancelUniqueWork(CONTINUE_NAME)
         val request = OneTimeWorkRequestBuilder<FreeMarketDataWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.REPLACE, request)
@@ -265,7 +268,7 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                     .putInt("free_market_full_success_count", 0).putInt("free_market_full_rows", 0)
                     .putString("free_market_full_latest_date", "").commit()
             }
-            val codes = JSONArray(codesJson)
+            val codes = JSONArray(codesJson ?: "[]")
             val index = prefs.getInt("free_market_full_index", 0).coerceIn(0, codes.length())
             if (index >= codes.length()) return finishFullMarket(prefs, codes)
             val end = minOf(index + BATCH_SIZE, codes.length())
@@ -322,7 +325,9 @@ internal class FreeMarketDataWorker(context: Context, params: WorkerParameters) 
                 }
                 prefs.edit().putInt("free_market_full_index", i + 1)
                     .putInt("free_market_full_done", i + 1).putInt("free_market_full_success_count", success)
-                    .putInt("free_market_full_rows", rowsWritten).putString("free_market_full_failed_codes", JSONArray(failedSet.toList()).toString())
+                    .putInt("free_market_full_rows", rowsWritten).putInt("free_market_sync_failed_count", failedSet.size)
+                    .putInt("free_market_sync_success_count", success)
+                    .putString("free_market_full_failed_codes", JSONArray(failedSet.toList()).toString())
                     .putString("free_market_full_last_error", lastError)
                     .putString("free_market_sync_status", "全市场下载中：${i + 1}/${codes.length()}，成功 $success，待重试 ${failedSet.size}")
                     .putLong("free_market_sync_attempt", System.currentTimeMillis()).apply()
