@@ -27,7 +27,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
     val memoCount = runCatching { JSONArray(prefs.getString("research_memos", "[]") ?: "[]").length() }.getOrDefault(0)
     val tradeCount = runCatching { JSONArray(prefs.getString("trade_journal", "[]") ?: "[]").length() }.getOrDefault(0)
     val quoteCount = runCatching { JSONArray(prefs.getString("manual_quotes", "[]") ?: "[]").length() }.getOrDefault(0)
-    val historyCount = runCatching { JSONArray(prefs.getString("historical_bars", "[]") ?: "[]").length() }.getOrDefault(0)
+    val historyCount = runCatching { JSONArray(HistoricalBarStore.from(context).readAllJson(prefs)).length() }.getOrDefault(0)
     val financialCount = runCatching { JSONArray(prefs.getString("financial_records", "[]") ?: "[]").length() }.getOrDefault(0)
     val tushareFinancialCount = runCatching { JSONArray(prefs.getString("tushare_financial_indicators", "[]") ?: "[]").length() }.getOrDefault(0)
     val announcementCount = runCatching { JSONArray(prefs.getString("tushare_announcements", "[]") ?: "[]").length() }.getOrDefault(0)
@@ -35,7 +35,7 @@ internal fun ResearchReportScreen(prefs: SharedPreferences) {
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) runCatching {
-            val report = buildLocalReportText(prefs)
+            val report = buildLocalReportText(prefs, HistoricalBarStore.from(context).readAllJson(prefs))
             val pdf = PdfDocument()
             val pageWidth = 595
             val pageHeight = 842
@@ -116,7 +116,7 @@ private fun ReportCount(title: String, count: Int) {
     }
 }
 
-private fun buildLocalReportText(prefs: SharedPreferences): String {
+private fun buildLocalReportText(prefs: SharedPreferences, historicalBarsJson: String): String {
     val out = StringBuilder()
     out.append("A股智能投研终端 - 本地研究报告\n")
     out.append("生成时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())).append("\n\n")
@@ -168,7 +168,7 @@ private fun buildLocalReportText(prefs: SharedPreferences): String {
 
     out.append("\n五、历史日线数据概况\n")
     runCatching {
-        val a = JSONArray(prefs.getString("historical_bars", "[]") ?: "[]")
+        val a = JSONArray(historicalBarsJson)
         val groups = (0 until a.length()).map { a.getJSONObject(it) }.groupBy { it.optString("code") }
         groups.forEach { (code, rows) ->
             val dates = rows.map { it.optString("date") }.sorted()
