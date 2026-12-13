@@ -29,6 +29,10 @@ private data class Snapshot(
     val code: String, val name: String, val price: Double, val change: Double?,
     val asOf: String, val source: String
 )
+private data class WatchCoverage(
+    val code: String, val name: String, val rows: Int, val latestDate: String,
+    val source: String, val adjustment: String, val validRows: Int
+)
 
 private fun parseSnapshotTime(value: String): Long? {
     if (value.isBlank()) return null
@@ -63,6 +67,33 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
     val manifest = remember(manifestRaw, refreshKey) {
         runCatching { JSONObject(manifestRaw) }.getOrDefault(JSONObject())
     }
+    val watchCodes = remember(refreshKey) { prefs.getStringSet("watch", emptySet())?.toSet().orEmpty() }
+    val masterNames = remember(refreshKey) {
+        runCatching {
+            val a = JSONArray(prefs.getString("stock_master_metadata", "[]") ?: "[]")
+            (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { it.optString("code") to it.optString("name") } }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+    val customNames = remember(refreshKey) {
+        prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
+            val parts = row.split("\\t"); if (parts.size >= 2) parts[0] to parts[1] else null
+        }?.toMap().orEmpty()
+    }
+    val coverage = remember(bars, watchCodes, masterNames, customNames) {
+        val grouped = bars.groupBy { it.code }
+        watchCodes.sorted().map { code ->
+            val rows = grouped[code].orEmpty().sortedBy { it.date }
+            val valid = rows.filter { b ->
+                b.code.matches(Regex("\\d{6}")) && runCatching { LocalDate.parse(b.date) }.isSuccess &&
+                    listOf(b.open,b.high,b.low,b.close,b.volume).all { it.isFinite() } &&
+                    b.open>0 && b.high>=maxOf(b.open,b.close,b.low) && b.low<=minOf(b.open,b.close,b.high) && b.close>0 && b.volume>=0
+            }
+            val latest = valid.lastOrNull()
+            WatchCoverage(code, masterNames[code] ?: customNames[code] ?: code, rows.size, latest?.date ?: "暂无",
+                latest?.source?.ifBlank { "来源不明" } ?: "无有效日线", latest?.adjustment?.ifBlank { "复权口径未知" } ?: "—", valid.size)
+        }
+    }
+    var coverageQuery by remember { mutableStateOf("") }
     val snapshots = remember(snapshotRaw, refreshKey) {
         runCatching {
             val a = JSONArray(snapshotRaw)
@@ -146,6 +177,14 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                 val latestBarDate = bars.maxOfOrNull { it.date } ?: "暂无"
                 val unknownSourceRows = bars.count { it.source.isBlank() }
                 val unadjustedRows = bars.count { it.adjustment == "未复权" }
+                val coveredWatch = coverage.count { it.validRows > 0 }
+                val ma20Ready = coverage.count { it.validRows >= 20 }
+                val noWatchData = coverage.count { it.validRows == 0 }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    QualityMetric("自选覆盖", "$coveredWatch/${watchCodes.size}", Modifier.weight(1f), noWatchData > 0 && watchCodes.isNotEmpty())
+                    QualityMetric("MA20样本", ma20Ready.toString(), Modifier.weight(1f), ma20Ready < watchCodes.size)
+                    QualityMetric("缺失日线", noWatchData.toString(), Modifier.weight(1f), noWatchData > 0)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     QualityMetric("历史日线", bars.size.toString(), Modifier.weight(1f))
                     QualityMetric("覆盖股票", coveredCodes.toString(), Modifier.weight(1f))
@@ -163,6 +202,28 @@ internal fun DataQualityScreen(prefs: SharedPreferences) {
                     QualityMetric("行情快照", snapshots.size.toString(), Modifier.weight(1f))
                     QualityMetric("过期快照", stale.toString(), Modifier.weight(1f), stale > 0)
                     QualityMetric("待复核", reviews.toString(), Modifier.weight(1f), reviews > 0)
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B293B))) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("自选股数据覆盖明细", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("按本地自选列表逐只统计有效日线。MA20至少需要20条有效记录；覆盖数不代表连续交易日或数据实时。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                        OutlinedTextField(coverageQuery, { coverageQuery = it }, modifier = Modifier.fillMaxWidth(), label = { Text("搜索自选代码或名称") }, singleLine = true)
+                        val visibleCoverage = coverage.filter { coverageQuery.isBlank() || it.code.contains(coverageQuery.trim()) || it.name.contains(coverageQuery.trim(), true) }
+                        if (coverage.isEmpty()) Text("尚未添加自选股。", color = Color(0xFFFFB36B), fontSize = 11.sp)
+                        visibleCoverage.forEach { item ->
+                            Divider(color = Color(0xFF35465A))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${item.name} · ${item.code}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                                    Text("最新 ${item.latestDate} · ${item.source}", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                                    Text("有效 ${item.validRows} / 原始 ${item.rows} 条 · ${item.adjustment}", color = Color(0xFFB7C4D5), fontSize = 10.sp)
+                                }
+                                Text(when { item.validRows == 0 -> "缺失"; item.validRows < 20 -> "样本不足"; else -> "MA20可算" },
+                                    color = when { item.validRows == 0 -> Color(0xFFFF8A80); item.validRows < 20 -> Color(0xFFFFC56E); else -> Color(0xFF55C2A5) }, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                            }
+                        }
+                        if (visibleCoverage.isEmpty() && coverage.isNotEmpty()) Text("没有匹配的自选股。", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                    }
                 }
                 OutlinedButton(onClick = { refreshKey++ }, modifier = Modifier.fillMaxWidth()) { Text("重新检查本地数据") }
                 if (bars.isEmpty() && snapshots.isEmpty()) Text("暂无可检查数据。请先导入历史日线或行情快照。", color = Color(0xFFFFB36B), fontSize = 11.sp)
