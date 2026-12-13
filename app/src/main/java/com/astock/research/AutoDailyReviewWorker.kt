@@ -21,7 +21,15 @@ internal object AutoDailyReviewScheduler {
     private const val PERIODIC_NAME = "astock_auto_daily_review"
     private const val ONCE_NAME = "astock_auto_daily_review_initial"
 
-    fun requestNow(context: Context) {\n        WorkManager.getInstance(context).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<AutoDailyReviewWorker>().build())\n    }\n\n    fun ensureScheduled(context: Context) {
+    fun requestNow(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            ONCE_NAME,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<AutoDailyReviewWorker>().build()
+        )
+    }
+
+    fun ensureScheduled(context: Context) {
         val prefs = context.getSharedPreferences("astock_local", Context.MODE_PRIVATE)
         val manager = WorkManager.getInstance(context)
         val periodic = PeriodicWorkRequestBuilder<AutoDailyReviewWorker>(24, TimeUnit.HOURS, 2, TimeUnit.HOURS)
