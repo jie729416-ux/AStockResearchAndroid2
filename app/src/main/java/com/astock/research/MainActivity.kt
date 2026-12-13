@@ -3,6 +3,10 @@ package com.astock.research
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -51,6 +55,52 @@ private fun ResearchApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("astock_local", 0) }
     var page by remember { mutableStateOf("总览") }
+    var backupMessage by remember { mutableStateOf("") }
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val data = JSONObject()
+                prefs.all.forEach { (key, value) ->
+                    data.put(key, when (value) {
+                        is Set<*> -> JSONArray(value.filterIsInstance<String>())
+                        else -> value
+                    })
+                }
+                val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 1).put("data", data)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray(Charsets.UTF_8)) }
+                    ?: error("无法写入所选文件")
+                backupMessage = "备份导出成功。请妥善保存 JSON 文件。"
+            }.onFailure { backupMessage = "导出失败：${it.message ?: "未知错误"}" }
+        }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("无法读取所选文件")
+                val root = JSONObject(raw)
+                require(root.optString("app") == "AStockResearchAndroid") { "文件不是本应用的备份" }
+                require(root.optInt("formatVersion") == 1) { "不支持的备份格式" }
+                val data = root.getJSONObject("data")
+                val editor = prefs.edit().clear()
+                val keys = data.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    when (val value = data.get(key)) {
+                        is JSONArray -> editor.putStringSet(key, (0 until value.length()).map { value.getString(it) }.toSet())
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Double -> editor.putFloat(key, value.toFloat())
+                        JSONObject.NULL -> editor.putString(key, "")
+                        else -> editor.putString(key, value.toString())
+                    }
+                }
+                check(editor.commit()) { "保存备份数据失败" }
+                backupMessage = "恢复成功。请返回或重新打开对应页面查看数据。"
+            }.onFailure { backupMessage = "恢复失败：${it.message ?: "文件格式无效"}" }
+        }
+    }
     var query by remember { mutableStateOf("") }
     var selectedSector by remember { mutableStateOf("全部") }
     var minScore by remember { mutableFloatStateOf(0f) }
@@ -74,7 +124,7 @@ private fun ResearchApp() {
     var riskPct by remember { mutableStateOf("1") }
     var entryPrice by remember { mutableStateOf("") }
     var stopPrice by remember { mutableStateOf("") }
-    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记")
+    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记", "备份")
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Panel) {
             pages.take(4).forEach { p ->
@@ -88,7 +138,7 @@ private fun ResearchApp() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("离线研究工作台 · 1.1.0", color = Muted, fontSize = 12.sp)
+                    Text("离线研究工作台 · 1.3.0", color = Muted, fontSize = 12.sp)
                 }
                 Text("● 本地模式", color = Accent, fontSize = 12.sp)
             }
@@ -181,6 +231,15 @@ private fun ResearchApp() {
                     Text("研究笔记", color = Color.White, fontWeight = FontWeight.Bold)
                     OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
                         modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
+                }
+                "备份" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("本地数据备份与恢复", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("备份包含自选股、自定义股票、五维研究评分、研究笔记和本地预警规则等应用本地设置。", color = Muted, fontSize = 12.sp)
+                    Button(onClick = { exportBackup.launch("A股智能投研终端_本地备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出备份文件") }
+                    OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) { Text("从备份文件恢复") }
+                    if (backupMessage.isNotBlank()) Text(backupMessage, color = Accent, fontSize = 12.sp)
+                    Text("注意：恢复会覆盖当前应用保存的本地数据。建议先导出当前数据；请只选择可信的备份文件。", color = Color(0xFFFFB36B), fontSize = 12.sp)
+                    Text("风控页面中临时输入的账户资金、价格等计算参数不属于已保存资料，不会随备份恢复。", color = Muted, fontSize = 11.sp)
                 }
             }
             if (showImportStocks) {
