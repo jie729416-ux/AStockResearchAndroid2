@@ -168,10 +168,24 @@ private fun ResearchApp() {
     var selectedSector by remember { mutableStateOf("全部") }
     var minScore by remember { mutableFloatStateOf(0f) }
     var current by remember { mutableStateOf(stocks.first()) }
-    var customStocks by remember { mutableStateOf(prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
-        val parts = row.split("\\t")
-        if (parts.size >= 3) Stock(parts[0], parts[1], parts[2], "用户添加的自定义股票") else null
-    } ?: emptyList()) }
+    var customStocks by remember {
+        mutableStateOf(run {
+            val manual = prefs.getStringSet("custom_stocks", emptySet())?.mapNotNull { row ->
+                val parts = row.split("\\t")
+                if (parts.size >= 3) Stock(parts[0], parts[1], parts[2], "用户添加的自定义股票") else null
+            } ?: emptyList()
+            val masterJson = runCatching { JSONArray(prefs.getString("stock_master_metadata", "[]") ?: "[]") }.getOrDefault(JSONArray())
+            val master = (0 until masterJson.length()).mapNotNull { index ->
+                val item = masterJson.optJSONObject(index) ?: return@mapNotNull null
+                val code = item.optString("code")
+                val name = item.optString("name")
+                if (!code.matches(Regex("\\d{6}")) || name.isBlank() || stocks.any { it.code == code }) null
+                else Stock(code, name, item.optString("industry", "未分类"), "Tushare Pro 自动维护证券主数据",
+                    item.optString("market"), item.optString("exchange"), item.optString("list_date"), item.optString("ts_code"))
+            }
+            (manual + master).distinctBy { it.code }
+        })
+    }
     val allStocks = stocks + customStocks
     var showAddStock by remember { mutableStateOf(false) }
     var showImportStocks by remember { mutableStateOf(false) }
