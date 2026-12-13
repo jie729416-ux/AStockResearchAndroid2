@@ -1,0 +1,193 @@
+package com.astock.research
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Navy = Color(0xFF101827)
+private val Panel = Color(0xFF1B293B)
+private val Accent = Color(0xFF55C2A5)
+private val Muted = Color(0xFF9EADBF)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Navy, surface = Panel)) { ResearchApp() } }
+    }
+}
+
+private data class Stock(val code: String, val name: String, val sector: String, val note: String)
+private val stocks = listOf(
+    Stock("600519", "贵州茅台", "白酒", "关注品牌力、渠道与消费需求。"),
+    Stock("000858", "五粮液", "白酒", "关注产品结构与渠道库存。"),
+    Stock("300750", "宁德时代", "动力电池", "关注全球份额、价格与技术迭代。"),
+    Stock("002594", "比亚迪", "新能源汽车", "关注销量、毛利率与竞争格局。"),
+    Stock("601318", "中国平安", "保险", "关注新业务价值、投资收益与资产质量。"),
+    Stock("600036", "招商银行", "银行", "关注净息差、资产质量与分红。"),
+    Stock("000333", "美的集团", "家电", "关注海外业务、现金流与回购。"),
+    Stock("601899", "紫金矿业", "有色金属", "关注产量、成本与金属价格。"),
+    Stock("600900", "长江电力", "公用事业", "关注来水、电价与资本开支。"),
+    Stock("688981", "中芯国际", "半导体", "关注产能利用率、制程与资本开支。")
+)
+
+@Composable
+private fun ResearchApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("astock_local", 0) }
+    var page by remember { mutableStateOf("总览") }
+    var query by remember { mutableStateOf("") }
+    var current by remember { mutableStateOf(stocks.first()) }
+    var watch by remember { mutableStateOf(prefs.getStringSet("watch", emptySet())?.toSet() ?: emptySet()) }
+    var notes by remember { mutableStateOf(prefs.getString("notes", "") ?: "") }
+    var alerts by remember { mutableStateOf(prefs.getString("alerts", "") ?: "") }
+    var capital by remember { mutableStateOf("100000") }
+    var stopPct by remember { mutableStateOf("5") }
+    val pages = listOf("总览", "股票库", "选股", "研究", "自选", "预警", "风控", "笔记")
+    Scaffold(containerColor = Navy, bottomBar = {
+        NavigationBar(containerColor = Panel) {
+            pages.take(4).forEach { p ->
+                NavigationBarItem(selected = page == p, onClick = { page = p },
+                    icon = { Text(when (p) { "总览" -> "⌂"; "股票库" -> "▦"; "选股" -> "⌕"; else -> "◎" }) },
+                    label = { Text(p, fontSize = 10.sp) })
+            }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("A股智能投研终端", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("离线研究工作台 · 0.7.0", color = Muted, fontSize = 12.sp)
+                }
+                Text("● 本地模式", color = Accent, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                pages.drop(4).forEach { p -> FilterChip(selected = page == p, onClick = { page = p }, label = { Text(p) }) }
+            }
+            Spacer(Modifier.height(10.dp))
+            when (page) {
+                "总览" -> Overview(watch.size, notes.isNotBlank(), alerts.isNotBlank()) { page = it }
+                "股票库", "选股" -> {
+                    OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("输入股票代码或名称") }, singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(stocks.filter { query.isBlank() || it.code.contains(query) || it.name.contains(query) }) { stock ->
+                            StockCard(stock, watch.contains(stock.code), { current = stock; page = "研究" }, {
+                                watch = if (watch.contains(stock.code)) watch - stock.code else watch + stock.code
+                                prefs.edit().putStringSet("watch", watch).apply()
+                            })
+                        }
+                    }
+                }
+                "研究" -> ResearchDetail(current, watch.contains(current.code), {
+                    watch = watch + current.code
+                    prefs.edit().putStringSet("watch", watch).apply()
+                })
+                "自选" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(stocks.filter { watch.contains(it.code) }) { stock ->
+                        StockCard(stock, true, { current = stock; page = "研究" }, {
+                            watch = watch - stock.code
+                            prefs.edit().putStringSet("watch", watch).apply()
+                        })
+                    }
+                }
+                "预警" -> Column {
+                    Text("本地预警规则", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("仅保存规则，不会自动读取行情或发送推送。", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(alerts, { alerts = it; prefs.edit().putString("alerts", it).apply() },
+                        modifier = Modifier.fillMaxWidth().height(190.dp), label = { Text("例如：600519 高于某价格时关注") })
+                }
+                "风控" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("仓位与止损估算", color = Color.White, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(capital, { capital = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("账户资金（元）") })
+                    OutlinedTextField(stopPct, { stopPct = it.filter { c -> c.isDigit() || c == '.' } }, modifier = Modifier.fillMaxWidth(), label = { Text("止损幅度（%）") })
+                    val loss = (capital.toDoubleOrNull() ?: 0.0) * (stopPct.toDoubleOrNull() ?: 0.0) / 100.0
+                    InfoCard("假设满仓时的估算止损损失", "¥" + "%.2f".format(loss))
+                    Text("仅为计算器，不代表建议仓位；未计入跳空、滑点及交易费用。", color = Muted, fontSize = 12.sp)
+                }
+                "笔记" -> Column(Modifier.fillMaxSize()) {
+                    Text("研究笔记", color = Color.White, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(notes, { notes = it; prefs.edit().putString("notes", it).apply() },
+                        modifier = Modifier.fillMaxWidth().weight(1f), label = { Text("记录逻辑、风险、催化剂和跟踪指标") })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Overview(watchCount: Int, hasNotes: Boolean, hasAlerts: Boolean, navigate: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoCard("自选股票", "$watchCount 只", Modifier.weight(1f))
+            InfoCard("研究笔记", if (hasNotes) "已记录" else "待建立", Modifier.weight(1f))
+        }
+        InfoCard("行情状态", "未接入实时行情")
+        InfoCard("数据原则", "不展示虚构价格、估值或资金流")
+        Text("快速入口", color = Color.White, fontWeight = FontWeight.Bold)
+        listOf("股票库", "选股", "研究", "自选", "风控", "笔记").forEach { p ->
+            Text("›  $p", color = Accent, modifier = Modifier.fillMaxWidth().clickable { navigate(p) }.padding(10.dp))
+        }
+        Text("预警规则：${if (hasAlerts) "已保存本地规则" else "尚未设置"}", color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun StockCard(stock: Stock, inWatch: Boolean, onOpen: () -> Unit, onWatch: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { onOpen() }) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stock.name, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("${stock.code} · ${stock.sector}", color = Muted, fontSize = 12.sp)
+            }
+            TextButton(onClick = onWatch) { Text(if (inWatch) "移出自选" else "加入自选", color = Accent) }
+        }
+    }
+}
+
+@Composable
+private fun ResearchDetail(stock: Stock, inWatch: Boolean, onWatch: () -> Unit) {
+    var scores by remember(stock.code) { mutableStateOf(listOf(50f, 50f, 50f, 50f, 50f)) }
+    val weights = listOf(0.25f, 0.20f, 0.20f, 0.20f, 0.15f)
+    val labels = listOf("基本面质量 25%", "成长性 20%", "估值吸引力 20%", "技术趋势 20%", "资金与市场情绪 15%")
+    val total = scores.indices.sumOf { (scores[it] * weights[it]).toDouble() }
+    Column(Modifier.fillMaxSize()) {
+        Text("${stock.name}（${stock.code}）", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Text(stock.sector, color = Accent)
+        Text(stock.note, color = Muted, fontSize = 12.sp)
+        TextButton(onClick = onWatch) { Text(if (inWatch) "已加入自选" else "加入自选", color = Accent) }
+        Text("手动研究评分：${"%.1f".format(total)} / 100", color = Color.White, fontWeight = FontWeight.Bold)
+        LazyColumn {
+            items(labels.indices.toList()) { i ->
+                Text("${labels[i]}：${scores[i].toInt()}", color = Color.White, fontSize = 12.sp)
+                Slider(value = scores[i], onValueChange = { v -> scores = scores.toMutableList().also { it[i] = v } }, valueRange = 0f..100f)
+            }
+        }
+        Text("分数由你手动输入，不是自动 AI 评级。", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(5.dp))
+            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
+    }
+}
