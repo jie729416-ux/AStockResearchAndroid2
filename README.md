@@ -45,3 +45,9 @@ Build workflow updated to use current Android SDK command-line tools.
 - 2.7.0：新增用户提供财务 CSV 的本地分析工作台；不自动抓取或验证财务数据来源。
 - 2.8.0：新增本地催化剂事件日历，并纳入 PDF 报告导出；不提供公告自动同步或系统提醒。
 - 2.9.0：新增 Tushare Pro 日线 API 接入；仅主动请求日线，不提供分钟级实时行情；Token 与数据须遵守服务协议个人非商业使用条款。
+
+### Tushare 权限边界
+- `daily` 非复权日线接口：官方文档列示 120 积分起，交易日盘后更新；本应用只在用户主动点击时请求。
+- 每日指标及多数财务接口：官方文档列示至少 2000 积分；公告接口另有独立授权。
+- Tushare 数据服务协议为个人、非商业、不可转让许可。不得分享 Token 或公开分发下载数据。
+- 官方文档：https://tushare.pro/document/2?doc_id=27 、https://tushare.pro/document/1?doc_id=405 、https://tushare.pro/document/1?doc_id=40
