@@ -148,7 +148,10 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
         }.onFailure { message = "模板导出失败：${it.message ?: "未知错误"}" }
     }
 
-    val selectedBars = history.filter { it.code == code }.sortedBy { it.date }
+    val selectedBarsRaw = history.filter { it.code == code }
+    // Older local stores may already contain duplicate dates from imports before 3.28.1.
+    // Keep the last stored bar per date so duplicate rows cannot overweight SMA signals.
+    val selectedBars = selectedBarsRaw.groupBy { it.date }.values.map { it.last() }.sortedBy { it.date }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -160,7 +163,7 @@ internal fun BacktestScreen(prefs: SharedPreferences) {
                 if (message.isNotBlank()) Text(message, color = Color(0xFF55C2A5), fontSize = 11.sp)
                 Text("本地数据：${history.size} 条 · 覆盖 ${history.map { it.code }.distinct().size} 只股票", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("回测股票代码") }, singleLine = true)
-                Text("该股票可用日线：${selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
+                Text("该股票有效日线：${selectedBars.size} 条 · 已剔除重复日期 ${selectedBarsRaw.size - selectedBars.size} 条", color = Color(0xFF9EADBF), fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BacktestField("短均线周期", shortPeriod, { shortPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
                     BacktestField("长均线周期", longPeriod, { longPeriod = it.filter(Char::isDigit) }, Modifier.weight(1f))
