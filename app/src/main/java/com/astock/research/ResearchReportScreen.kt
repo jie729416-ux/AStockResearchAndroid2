@@ -195,6 +195,6 @@ private fun buildLocalReportText(prefs: SharedPreferences): String {
     }.onFailure { out.append("事件日历读取失败：").append(it.message).append("\n") }
 
     out.append("\n数据边界与免责声明\n")
-    out.append("本报告由用户本地输入和导入的数据生成。未接入经授权的实时行情、完整财务数据或公告自动同步。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源和隐私内容。\n")
+    out.append("本报告由用户本地输入和导入的数据生成。可选接入 Tushare Pro 非复权日线（需用户 Token 和对应权限），不提供分钟级实时行情；完整财务数据和公告自动同步尚未接入。Tushare 数据须遵守其个人非商业许可，不得公开分发。估值、回测和风险结果依赖输入假设，可能存在数据缺失、延迟或方法局限，不构成投资建议。请在分享前自行核对数据来源、授权和隐私内容。\n")
     return out.toString()
 }
