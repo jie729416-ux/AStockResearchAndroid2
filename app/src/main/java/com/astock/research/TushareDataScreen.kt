@@ -14,9 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -24,6 +21,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.SecretKey
+import android.os.Handler
+import android.os.Looper
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -136,7 +135,6 @@ private object TushareHttpClient {
 internal fun TushareDataScreen(prefs: SharedPreferences) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val securePrefs = remember { context.getSharedPreferences("secure_tushare", Context.MODE_PRIVATE) }
-    val scope = rememberCoroutineScope()
     var tokenInput by remember { mutableStateOf("") }
     var tokenConfigured by remember { mutableStateOf(securePrefs.contains("token_enc")) }
     var code by remember { mutableStateOf("600000") }
@@ -215,19 +213,22 @@ internal fun TushareDataScreen(prefs: SharedPreferences) {
                 val requestedStart = startDate
                 val requestedEnd = endDate
                 isLoading = true; message = "正在请求 Tushare Pro 日线数据…"
-                scope.launch {
-                    runCatching {
+                Thread {
+                    val result = runCatching {
                         val token = TushareTokenVault.decrypt(encrypted)
-                        withContext(Dispatchers.IO) { TushareHttpClient.fetchDaily(token, requestedCode, requestedStart, requestedEnd) }
-                    }.onSuccess { bars ->
-                        if (bars.isEmpty()) message = "接口请求成功，但该代码/日期范围没有返回日线记录。"
-                        else {
-                            persistBars(requestedCode, bars)
-                            message = "已导入 ${bars.size} 条日线数据，并更新最近收盘参考价。数据来源：Tushare Pro；非实时行情。"
-                        }
-                    }.onFailure { message = "请求失败：${it.message ?: "网络或权限错误"}" }
-                    isLoading = false
-                }
+                        TushareHttpClient.fetchDaily(token, requestedCode, requestedStart, requestedEnd)
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        result.onSuccess { bars ->
+                            if (bars.isEmpty()) message = "接口请求成功，但该代码/日期范围没有返回日线记录。"
+                            else {
+                                persistBars(requestedCode, bars)
+                                message = "已导入 ${bars.size} 条日线数据，并更新最近收盘参考价。数据来源：Tushare Pro；非实时行情。"
+                            }
+                        }.onFailure { message = "请求失败：${it.message ?: "网络或权限错误"}" }
+                        isLoading = false
+                    }
+                }.start()
             }
         }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) { Text(if (isLoading) "请求中…" else "获取日线并导入本地") }
         if (tokenConfigured) Text("Token 状态：已加密保存于本机 Android Keystore。", color = Color(0xFF55C2A5), fontSize = 10.sp)
