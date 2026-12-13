@@ -14,3 +14,6 @@ Kotlin + Jetpack Compose 原生 Android MVP。以离线研究和本地记录为�
 
 ## 云端构建
 GitHub Actions 在 push 到 main 或手动触发时构建 Debug APK。完成后从 Actions 运行记录的 Artifacts 下载 AStockResearchAndroid-debug-apk。
+
+
+Build workflow updated to use current Android SDK command-line tools.
