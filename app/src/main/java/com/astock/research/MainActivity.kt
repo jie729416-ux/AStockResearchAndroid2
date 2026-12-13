@@ -123,6 +123,7 @@ private fun ResearchApp() {
                         else -> value
                     })
                 }
+                data.put("historical_bars", HistoricalBarStore.from(context).readAllJson(prefs))
                 val digest = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
                 val root = JSONObject().put("app", "AStockResearchAndroid").put("formatVersion", 2).put("sha256", digest).put("data", data)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray(Charsets.UTF_8)) }
@@ -384,6 +385,7 @@ private fun ResearchApp() {
                                     }
                                 }
                                 check(editor.commit()) { "保存备份数据失败" }
+                                HistoricalBarStore.from(context).replaceAllJson(data.optString("historical_bars", "[]"), prefs)
                                 backupMessage = "恢复成功。建议重新打开页面核对自选股、笔记和评分。"
                             }.onFailure { backupMessage = "恢复失败：${it.message ?: "未知错误"}" }
                             showRestoreConfirm = false
